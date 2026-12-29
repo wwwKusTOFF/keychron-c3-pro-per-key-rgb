@@ -28,7 +28,12 @@ that let you give every key its own colour. The interface and docs are in Russia
 
 ## Запуск
 
-Нужен [Rust](https://rustup.rs) (вариант MSVC) и Windows 10 или новее:
+Скачайте `keychorn.exe` из раздела
+[Releases](https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb/releases) и запустите.
+Устанавливать ничего не нужно. Проверено на 64-битной Windows 10. Цифровой подписи у файла нет, поэтому Windows
+может показать предупреждение. Контрольная сумма указана в описании выпуска.
+
+Чтобы собрать самому, нужен [Rust](https://rustup.rs) (вариант MSVC):
 
 ```
 cargo build --release
