@@ -1,58 +1,56 @@
 # Keychorn
 
-**English:** a small Windows tray app and QMK firmware for the **Keychron C3 Pro ANSI RGB** (wired, `3434:0433`)
-that let you give every key its own colour. The app speaks English, Spanish, Polish, Ukrainian and Russian;
-the docs are in Russian. Unofficial, not affiliated with Keychron.
+[Русский](README.ru.md)
 
-Программа в трее Windows и прошивка для **Keychron C3 Pro ANSI RGB**. Можно назначить свой цвет каждой клавише.
-Без браузера и без установки. Проект неофициальный и не связан с Keychron.
+A small Windows tray app and QMK firmware for the **Keychron C3 Pro ANSI RGB** that let you give every key its own
+colour. No browser, no installation. Unofficial, not affiliated with Keychron.
 
-![Вкладка «Цвет клавиш»](docs/colors.png)
+![The "Key colours" tab](docs/colors-en.png)
 
-## Что умеет
+## What it does
 
-| | Заводская прошивка | Прошивка keychorn |
+| | Stock firmware | keychorn firmware |
 |---|---|---|
-| Эффект, цвет, яркость, скорость из трея и окна | да | да |
-| Копия настроек клавиатуры в файл | да | да |
-| Свой цвет каждой из 87 клавиш и 12 боковых светодиодов | нет | да |
+| Effect, colour, brightness and speed from the tray and a window | yes | yes |
+| Backup of the keyboard settings to a file | yes | yes |
+| A separate colour for each of the 87 keys and 12 side LEDs | no | yes |
 
-- Клавиши выделяются щелчком, рамкой, областью через Shift или по одной через Ctrl.
-- Раскраски сохраняются под именами на компьютере, текущая хранится и в самой клавиатуре.
-- Языки: английский, испанский, польский, украинский, русский. Сначала берётся язык Windows, сменить его можно
-  в окне или в меню трея.
-- Переназначения клавиш в программе пока нет. Для этого можно использовать VIA.
+- Select keys by clicking, by dragging a frame, as an area with Shift, or one by one with Ctrl.
+- Layouts are saved under names on your computer. The current one is also stored in the keyboard itself.
+- Languages: English, Spanish, Polish, Ukrainian, Russian. The app starts in your Windows language; you can change it
+  in the window or in the tray menu.
+- The app cannot remap keys yet. You can use VIA for that.
 
-## Только для этой модели
+## This model only
 
-Нужна именно **C3 Pro ANSI RGB**: проводная, 87 клавиш, цветная подсветка.
-Прошивка **не подходит** для C3 Pro Red, 8K, ISO, JIS и других моделей. Проверить модель: в диспетчере устройств
-у клавиатуры должно быть `VID_3434&PID_0433`.
+You need exactly the **C3 Pro ANSI RGB**: wired, 87 keys, coloured backlight.
+The firmware is **not suitable** for the C3 Pro Red, 8K, ISO, JIS or any other model. To check yours, open Device
+Manager: the keyboard must show `VID_3434&PID_0433`.
 
-## Запуск
+## Running it
 
-Скачайте `keychorn.exe` из раздела
-[Releases](https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb/releases) и запустите.
-Устанавливать ничего не нужно. Проверено на 64-битной Windows 10. Цифровой подписи у файла нет, поэтому Windows
-может показать предупреждение. Контрольная сумма указана в описании выпуска.
+Download `keychorn.exe` from
+[Releases](https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb/releases) and run it.
+Nothing needs to be installed. Tested on 64-bit Windows 10. The file is not digitally signed, so Windows may show
+a warning. The checksum is in the release description.
 
-Чтобы собрать самому, нужен [Rust](https://rustup.rs) (вариант MSVC):
+To build it yourself you need [Rust](https://rustup.rs) (the MSVC variant):
 
 ```
 cargo build --release
 target\release\keychorn.exe
 ```
 
-Закройте VIA и Keychron Launcher: две программы одновременно мешают друг другу.
+Close VIA and Keychron Launcher first: two programs talking to the keyboard at once get in each other's way.
 
-## Прошивка
+## Firmware
 
-Нужна только для своих цветов. Порядок записи и отката: [firmware/README.md](firmware/README.md).
+You only need it for per-key colours. How to flash it and how to go back: [firmware/README.md](firmware/README.md).
 
-**Прошивка записана пока только на одну клавиатуру. Вы ставите её на свой риск**, это может повлиять на гарантию.
-Команды и цвета проверены программно, нажатие каждой клавиши вручную ещё не проверено.
-Загрузчик чипа находится в неизменяемой памяти, поэтому после неудачной записи клавиатуру можно прошить заново.
+**So far the firmware has been flashed on one keyboard only. You install it at your own risk**, and it may affect your
+warranty. The commands and colours were checked by software; pressing every key by hand has not been done yet.
+The chip's bootloader is in read-only memory, so after a failed write the keyboard can be flashed again.
 
-## Лицензия
+## Licence
 
-GPL-2.0-or-later, текст в [LICENSE](LICENSE). Прошивка основана на [QMK](https://github.com/qmk/qmk_firmware).
+GPL-2.0-or-later, see [LICENSE](LICENSE). The firmware is based on [QMK](https://github.com/qmk/qmk_firmware).
