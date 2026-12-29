@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "kb-device"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hidapi",
  "kb-proto",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "kb-proto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "keychorn"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "eframe",
  "hidapi",

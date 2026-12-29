@@ -53,6 +53,11 @@ pub struct Texts {
     pub speed: &'static str,
     pub rainbow_hint: &'static str,
 
+    pub brush: &'static str,
+    pub selection: &'static str,
+    pub brush_first: &'static str,
+    pub brush_hint: &'static str,
+    pub paint_group: &'static str,
     pub select: &'static str,
     pub nothing: &'static str,
     pub all: &'static str,
@@ -210,6 +215,11 @@ static EN: Texts = Texts {
     saturation: "Saturation",
     speed: "Speed",
     rainbow_hint: "Rainbow effects choose the hue themselves.",
+    brush: "Brush",
+    selection: "Selection",
+    brush_first: "Choose a colour, then click the keys",
+    brush_hint: "Drag: several keys. Right click: take a colour.",
+    paint_group: "Paint:",
     select: "Select:",
     nothing: "None",
     all: "All",
@@ -319,6 +329,11 @@ static ES: Texts = Texts {
     saturation: "Saturación",
     speed: "Velocidad",
     rainbow_hint: "Los efectos arcoíris eligen el tono por sí mismos.",
+    brush: "Pincel",
+    selection: "Selección",
+    brush_first: "Elige un color y haz clic en las teclas",
+    brush_hint: "Arrastrar: varias. Clic derecho: tomar color.",
+    paint_group: "Pintar:",
     select: "Elegir:",
     nothing: "Nada",
     all: "Todo",
@@ -418,6 +433,11 @@ static PL: Texts = Texts {
     saturation: "Nasycenie",
     speed: "Szybkość",
     rainbow_hint: "Efekty tęczowe same dobierają odcień.",
+    brush: "Pędzel",
+    selection: "Zaznaczanie",
+    brush_first: "Wybierz kolor i klikaj klawisze",
+    brush_hint: "Przeciągnij: kilka. Prawy przycisk: pobierz kolor.",
+    paint_group: "Pomaluj:",
     select: "Zaznacz:",
     nothing: "Nic",
     all: "Wszystko",
@@ -527,6 +547,11 @@ static UK: Texts = Texts {
     saturation: "Насиченість",
     speed: "Швидкість",
     rainbow_hint: "Веселкові ефекти самі обирають відтінок.",
+    brush: "Пензель",
+    selection: "Виділення",
+    brush_first: "Виберіть колір і клацайте клавіші",
+    brush_hint: "Протягнути: кілька. Права кнопка: взяти колір.",
+    paint_group: "Зафарбувати:",
     select: "Виділити:",
     nothing: "Нічого",
     all: "Усе",
@@ -636,6 +661,11 @@ static RU: Texts = Texts {
     saturation: "Насыщенность",
     speed: "Скорость",
     rainbow_hint: "Радужные эффекты сами выбирают оттенок.",
+    brush: "Кисть",
+    selection: "Выделение",
+    brush_first: "Выберите цвет и щёлкайте по клавишам",
+    brush_hint: "Провести: несколько. Правая кнопка: взять цвет.",
+    paint_group: "Закрасить:",
     select: "Выделить:",
     nothing: "Ничего",
     all: "Все",
@@ -759,6 +789,12 @@ mod tests {
             let row: f32 = buttons.iter().map(|s| width(s, 13.0) + 16.0).sum();
             let row = row + width(t.select, 13.0) + width(t.select_hint, 13.0);
             assert!(row <= 848.0, "{lang:?}: строка выделения {row}");
+            let row: f32 = buttons[..7].iter().map(|s| width(s, 13.0) + 24.0).sum();
+            let row = row + width(t.paint_group, 13.0) + width(t.brush_hint, 13.0);
+            assert!(row <= 848.0, "{lang:?}: строка кисти {row}");
+            check(t.brush_first, 13.0, 420.0);
+            check(t.brush, 13.0, 190.0);
+            check(t.selection, 13.0, 190.0);
         }
     }
 }

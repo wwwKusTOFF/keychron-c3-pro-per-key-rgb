@@ -5,8 +5,8 @@ use crate::lang::{fill, t};
 use crate::paintings::{Note, Paintings};
 use crate::window::gradient;
 use eframe::egui::{
-    self, Align2, Color32, FontId, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Vec2,
-    ecolor::Hsva,
+    self, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Vec2, ecolor::Hsva,
 };
 use kb_proto::Rgb;
 use std::path::PathBuf;
@@ -43,6 +43,14 @@ pub enum Live {
     Shown,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    /// Цвет выбран заранее, щелчок по клавише красит её.
+    Brush,
+    /// Сначала выделяются клавиши, потом для них подбирается цвет.
+    Select,
+}
+
 #[derive(Default, PartialEq, Debug)]
 pub struct Outcome {
     pub changed: bool,
@@ -54,6 +62,10 @@ pub struct Painter {
     book: Paintings,
     leds: Vec<Led>,
     groups: Vec<Group>,
+    mode: Mode,
+    brush: Rgb,
+    /// Где была кисть в прошлом кадре, пока кнопка мыши нажата.
+    stroke: Option<Pos2>,
     selected: Vec<bool>,
     /// Что было выделено до начала рамки, если она рисуется с Ctrl.
     kept: Vec<bool>,
@@ -78,10 +90,13 @@ impl Painter {
             book,
             leds: board::leds(),
             groups: board::groups(),
+            mode: Mode::Brush,
+            brush: PALETTE[0],
+            stroke: None,
             selected: vec![false; LEDS],
             kept: vec![false; LEDS],
             anchor: None,
-            hsv: [0, 0, 255],
+            hsv: to_hsv(PALETTE[0]),
             undo: Vec::new(),
             picking: false,
             save_at: None,
@@ -101,15 +116,19 @@ impl Painter {
 
         self.board(ui);
         ui.horizontal(|ui| {
-            ui.label(t().select);
+            let brush = self.mode == Mode::Brush;
+            ui.label(if brush { t().paint_group } else { t().select });
             let mut wanted = None;
             for (name, group) in &self.groups {
                 if ui.button(name(t())).clicked() {
                     wanted = Some(group.clone());
                 }
             }
-            if ui.button(t().nothing).clicked() {
+            if !brush && ui.button(t().nothing).clicked() {
                 wanted = Some(Vec::new());
+            }
+            if let Some(group) = wanted.take_if(|_| brush) {
+                self.paint(&group, true);
             }
             if let Some(group) = wanted {
                 let add = ui.input(|i| i.modifiers.command);
@@ -119,7 +138,11 @@ impl Painter {
                 group.iter().for_each(|&i| self.selected[i] = true);
                 self.selection_changed();
             }
-            ui.weak(t().select_hint);
+            ui.weak(if brush {
+                t().brush_hint
+            } else {
+                t().select_hint
+            });
         });
         ui.separator();
 
@@ -150,12 +173,17 @@ impl Painter {
             let at = area.min + Vec2::new(led.x, led.y) * UNIT;
             Rect::from_min_size(at, Vec2::new(led.w, 1.0) * UNIT).shrink(2.0)
         };
+        let brush = self.mode == Mode::Brush;
+        if brush {
+            self.brush_over(ui, &response, place);
+        }
         let (add, area_mode, origin) = ui.input(|i| {
             let m = i.modifiers;
             (m.command, m.shift, i.pointer.press_origin())
         });
 
-        if response.clicked()
+        if !brush
+            && response.clicked()
             && let Some(at) = response.interact_pointer_pos()
         {
             let hit = self.leds.iter().position(|led| place(led).contains(at));
@@ -186,7 +214,8 @@ impl Painter {
             };
         }
         let mut frame = None;
-        if response.dragged()
+        if !brush
+            && response.dragged()
             && let (Some(from), Some(to)) = (origin, response.interact_pointer_pos())
         {
             let rect = Rect::from_two_pos(from, to);
@@ -246,6 +275,61 @@ impl Painter {
         }
     }
 
+    /// Красит клавиши под указателем, а правой кнопкой берёт цвет с клавиши.
+    fn brush_over(&mut self, ui: &egui::Ui, response: &Response, place: impl Fn(&Led) -> Rect) {
+        let Some(at) = response.interact_pointer_pos().or(response.hover_pos()) else {
+            self.stroke = None;
+            return;
+        };
+        let hit = self.leds.iter().position(|led| place(led).contains(at));
+        if hit.is_some() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if let Some(i) = hit
+            && response.secondary_clicked()
+        {
+            self.take(self.book.current[i]);
+        }
+        let down = response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
+        if down || response.clicked() {
+            // Между кадрами мышь может перескочить клавишу, поэтому проходим весь отрезок.
+            let from = self.stroke.unwrap_or(at);
+            let steps = (from.distance(at) / 4.0).ceil().max(1.0) as usize;
+            let path: Vec<Pos2> = (0..=steps)
+                .map(|n| from.lerp(at, n as f32 / steps as f32))
+                .collect();
+            let touched: Vec<usize> = (0..LEDS)
+                .filter(|&i| path.iter().any(|p| place(&self.leds[i]).contains(*p)))
+                .collect();
+            self.paint(&touched, false);
+        }
+        self.stroke = down.then_some(at);
+    }
+
+    /// Красит кистью. Мазок без отрыва считается одной правкой, `whole` всегда отдельная.
+    fn paint(&mut self, keys: &[usize], whole: bool) {
+        if keys.iter().all(|&i| self.book.current[i] == self.brush) {
+            return;
+        }
+        if whole || !self.picking {
+            self.remember();
+        }
+        self.picking = !whole;
+        keys.iter().for_each(|&i| self.book.current[i] = self.brush);
+    }
+
+    fn take(&mut self, new: Rgb) {
+        self.brush = new;
+        self.hsv = to_hsv(new);
+    }
+
+    fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.selected.fill(false);
+        self.anchor = None;
+        self.hsv = to_hsv(self.brush);
+    }
+
     /// Показывает в палитре цвет выделенных клавиш, если он у них один.
     fn selection_changed(&mut self) {
         let mut colors = (0..LEDS)
@@ -259,12 +343,21 @@ impl Painter {
     }
 
     fn picker(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for (mode, name) in [(Mode::Brush, t().brush), (Mode::Select, t().selection)] {
+                if ui.selectable_label(self.mode == mode, name).clicked() && self.mode != mode {
+                    self.set_mode(mode);
+                }
+            }
+        });
+        let brush = self.mode == Mode::Brush;
         let count = self.selected.iter().filter(|s| **s).count();
         ui.strong(match count {
+            _ if brush => t().brush_first.to_string(),
             0 => t().select_first.to_string(),
             n => fill(t().selected_color, n),
         });
-        ui.add_enabled_ui(count > 0, |ui| {
+        ui.add_enabled_ui(brush || count > 0, |ui| {
             let [h, s, v] = self.hsv;
             let [hue, saturation, value] = &mut self.hsv;
             let moved = [
@@ -283,12 +376,14 @@ impl Painter {
                     .filter(|x| **x == 0)
                     .for_each(|x| *x = 255);
             }
-            if moved.contains(&true) {
+            let [r, g, b, _] = color(self.hsv).to_array();
+            if moved.contains(&true) && brush {
+                self.brush = [r, g, b];
+            } else if moved.contains(&true) {
                 if !self.picking {
                     self.remember();
                 }
                 self.picking = true;
-                let [r, g, b, _] = color(self.hsv).to_array();
                 self.fill([r, g, b]);
             }
         });
@@ -299,17 +394,22 @@ impl Painter {
 
     fn palette(&mut self, ui: &mut egui::Ui) {
         ui.strong(t().palette);
-        let enabled = self.selected.contains(&true);
+        let brush = self.mode == Mode::Brush;
+        let enabled = brush || self.selected.contains(&true);
         ui.horizontal(|ui| {
             for (name, [r, g, b]) in t().colors.into_iter().zip(PALETTE) {
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                let edge = match response.hovered() && enabled {
+                let chosen = brush && self.brush == [r, g, b];
+                let edge = match chosen || response.hovered() && enabled {
                     true => Stroke::new(2.0, ui.visuals().strong_text_color()),
                     false => Stroke::new(1.0, ui.visuals().weak_text_color()),
                 };
                 let fill = Color32::from_rgb(r, g, b);
                 ui.painter().rect(rect, 5.0, fill, edge, StrokeKind::Inside);
-                if response.on_hover_text(name).clicked() && enabled {
+                let clicked = response.on_hover_text(name).clicked();
+                if clicked && brush {
+                    self.take([r, g, b]);
+                } else if clicked && enabled {
                     self.remember();
                     self.hsv = to_hsv([r, g, b]);
                     self.fill([r, g, b]);
@@ -462,7 +562,11 @@ impl Drop for Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Event, PointerButton, Pos2, pos2};
+    use egui::{Event, PointerButton, pos2};
+
+    /// Полосы цвета: оттенок и насыщенность.
+    const HUE: f32 = 364.0;
+    const SATURATION: f32 = 400.0;
 
     struct Bench {
         painter: Painter,
@@ -479,6 +583,17 @@ mod tests {
                 ctx: Default::default(),
                 dir,
             }
+        }
+
+        fn selecting(name: &str) -> Self {
+            let mut bench = Self::new(name);
+            bench.painter.set_mode(Mode::Select);
+            bench
+        }
+
+        fn color(&self, label: &str) -> Rgb {
+            let i = self.painter.leds.iter().position(|l| l.label == label);
+            self.painter.book.current[i.unwrap()]
         }
 
         fn frame(&mut self, live: Live, modifiers: Modifiers, mut events: Vec<Event>) -> Outcome {
@@ -541,7 +656,7 @@ mod tests {
 
     #[test]
     fn selects_by_click_ctrl_and_frame() {
-        let mut b = Bench::new("select");
+        let mut b = Bench::selecting("select");
         b.click("W", Modifiers::NONE);
         assert_eq!(b.selected(), ["W"]);
         b.click("A", Modifiers::NONE);
@@ -561,7 +676,7 @@ mod tests {
 
     #[test]
     fn shift_selects_area_between_two_keys() {
-        let mut b = Bench::new("shift");
+        let mut b = Bench::selecting("shift");
         b.click("Q", Modifiers::NONE);
         b.click("D", Modifiers::SHIFT);
         assert_eq!(b.selected(), ["Q", "W", "E", "A", "S", "D"]);
@@ -571,15 +686,19 @@ mod tests {
         b.click("P", Modifiers::COMMAND);
         b.click("O", Modifiers::COMMAND | Modifiers::SHIFT);
         assert_eq!(b.selected(), ["1", "Q", "O", "P"]);
-        assert!(b.drag(Modifiers::NONE, pos2(400.0, 378.0), pos2(200.0, 378.0)));
+        assert!(b.drag(
+            Modifiers::NONE,
+            pos2(400.0, SATURATION),
+            pos2(200.0, SATURATION)
+        ));
         let painted = b.painter.book.current.iter().filter(|c| **c != [255; 3]);
         assert_eq!(painted.count(), 4);
     }
 
     #[test]
     fn picker_paints_selection_as_one_undoable_edit() {
-        let mut b = Bench::new("paint");
-        let picker = (pos2(400.0, 378.0), pos2(200.0, 378.0));
+        let mut b = Bench::selecting("picker");
+        let picker = (pos2(400.0, SATURATION), pos2(200.0, SATURATION));
         assert!(
             !b.drag(Modifiers::NONE, picker.0, picker.1),
             "без выделения"
@@ -604,9 +723,9 @@ mod tests {
 
     #[test]
     fn hue_works_on_white_keys() {
-        let mut b = Bench::new("hue");
+        let mut b = Bench::selecting("hue");
         b.click("Esc", Modifiers::NONE);
-        b.drag(Modifiers::NONE, pos2(300.0, 342.0), pos2(222.0, 342.0));
+        b.drag(Modifiers::NONE, pos2(300.0, HUE), pos2(222.0, HUE));
         let [red, green, blue] = b.painter.book.current[0];
         assert!(
             green > 200 && red < 120 && blue < 150,
@@ -616,14 +735,75 @@ mod tests {
 
     #[test]
     fn closing_window_saves_painting() {
-        let mut b = Bench::new("close");
+        let mut b = Bench::selecting("close");
         b.click("W", Modifiers::NONE);
-        b.drag(Modifiers::NONE, pos2(400.0, 378.0), pos2(200.0, 378.0));
+        b.drag(
+            Modifiers::NONE,
+            pos2(400.0, SATURATION),
+            pos2(200.0, SATURATION),
+        );
         let (path, want) = (b.painter.path.clone(), b.painter.book.clone());
         drop(std::mem::replace(
             &mut b.painter,
             Painter::new("нет".into()),
         ));
         assert_eq!(Paintings::load(&path), (want, None));
+    }
+
+    #[test]
+    fn brush_paints_each_clicked_key() {
+        let mut b = Bench::new("brush");
+        for key in ["W", "P", "Esc"] {
+            b.click(key, Modifiers::NONE);
+            assert_eq!(b.color(key), [255, 0, 0], "{key}");
+        }
+        assert_eq!(b.color("Q"), [255; 3]);
+        assert!(b.selected().is_empty());
+        assert_eq!(b.painter.undo.len(), 3);
+        // Повторный щелчок ничего не меняет и отмену не засоряет.
+        b.click("W", Modifiers::NONE);
+        assert_eq!(b.painter.undo.len(), 3);
+    }
+
+    #[test]
+    fn brush_stroke_covers_skipped_keys_as_one_edit() {
+        let mut b = Bench::new("stroke");
+        let (from, to) = (b.key("Q"), b.key("T"));
+        assert!(b.drag(Modifiers::NONE, from, to));
+        for key in ["Q", "W", "E", "R", "T"] {
+            assert_eq!(b.color(key), [255, 0, 0], "{key}");
+        }
+        assert_eq!(b.color("Y"), [255; 3]);
+        assert_eq!(b.painter.undo.len(), 1);
+        // Следующий мазок не тянется от конца прошлого.
+        b.click("Z", Modifiers::NONE);
+        assert_eq!(b.color("D"), [255; 3]);
+        assert_eq!(b.painter.undo.len(), 2);
+    }
+
+    #[test]
+    fn brush_color_comes_from_bars_and_right_click() {
+        let mut b = Bench::new("take");
+        let bars = (pos2(300.0, HUE), pos2(222.0, HUE));
+        assert!(!b.drag(Modifiers::NONE, bars.0, bars.1), "клавиши те же");
+        b.click("W", Modifiers::NONE);
+        let green = b.color("W");
+        assert!(green[1] > 200 && green[0] < 120, "{green:?}");
+
+        b.painter.take([0, 0, 255]);
+        let at = b.key("W");
+        for pressed in [true, false] {
+            let press = Event::PointerButton {
+                pos: at,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let events = vec![Event::PointerMoved(at), press];
+            assert!(!b.frame(Live::Shown, Modifiers::NONE, events).changed);
+        }
+        assert_eq!(b.painter.brush, green);
+        b.click("E", Modifiers::NONE);
+        assert_eq!(b.color("E"), green);
     }
 }

@@ -15,7 +15,10 @@ colour. No browser, no installation. Unofficial, not affiliated with Keychron.
 | Backup of the keyboard settings to a file | yes | yes |
 | A separate colour for each of the 87 keys and 12 side LEDs | no | yes |
 
-- Select keys by clicking, by dragging a frame, as an area with Shift, or one by one with Ctrl.
+- **Brush:** choose a colour once, then click the keys you want in it, or drag across several. A right click takes the
+  colour of a key.
+- **Selection:** select keys first, then choose their colour. Select by clicking, by dragging a
+  frame, as an area with Shift, or one by one with Ctrl.
 - Layouts are saved under names on your computer. The current one is also stored in the keyboard itself.
 - Languages: English, Spanish, Polish, Ukrainian, Russian. The app starts in your Windows language; you can change it
   in the window or in the tray menu.
