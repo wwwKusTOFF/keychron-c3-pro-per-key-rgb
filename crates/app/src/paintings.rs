@@ -1,0 +1,86 @@
+//! Раскраски на компьютере: текущая и сохранённые под именами.
+
+use crate::board::LEDS;
+use kb_proto::Rgb;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Paintings {
+    pub current: Vec<Rgb>,
+    pub saved: BTreeMap<String, Vec<Rgb>>,
+}
+
+impl Default for Paintings {
+    fn default() -> Self {
+        Self {
+            current: vec![[255; 3]; LEDS],
+            saved: BTreeMap::new(),
+        }
+    }
+}
+
+impl Paintings {
+    /// Нечитаемый файл не затирается, а откладывается рядом с расширением `bad`.
+    pub fn load(path: &Path) -> (Self, Option<String>) {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Default::default(),
+            Err(e) => {
+                return (
+                    Self::default(),
+                    Some(format!("Раскраски не прочитаны: {e}")),
+                );
+            }
+        };
+        let parsed = serde_json::from_slice::<Self>(&bytes).ok().filter(|p| {
+            let mut all = p.saved.values().chain([&p.current]);
+            all.all(|colors| colors.len() == LEDS)
+        });
+        match parsed {
+            Some(p) => (p, None),
+            None => {
+                let note = match fs::rename(path, path.with_extension("bad")) {
+                    Ok(()) => "Файл раскрасок повреждён, он отложен как paintings.bad".into(),
+                    Err(e) => format!("Файл раскрасок повреждён: {e}"),
+                };
+                (Self::default(), Some(note))
+            }
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let temp = path.with_extension("tmp");
+        let mut file = File::create(&temp)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temp, path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_damaged_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("keychorn-paint-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("paintings.json");
+        assert_eq!(Paintings::load(&path), Default::default());
+        let mut book = Paintings::default();
+        book.current[5] = [1, 2, 3];
+        book.saved.insert("Игра".into(), book.current.clone());
+        book.save(&path).unwrap();
+        assert_eq!(Paintings::load(&path), (book, None));
+        fs::write(&path, r#"{"current":[[1,2,3]],"saved":{}}"#).unwrap();
+        let (book, note) = Paintings::load(&path);
+        assert!(book == Paintings::default() && note.is_some());
+        assert!(!path.exists() && dir.join("paintings.bad").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

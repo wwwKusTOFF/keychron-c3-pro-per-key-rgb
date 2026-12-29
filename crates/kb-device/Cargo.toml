@@ -1,0 +1,10 @@
+[package]
+name = "kb-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kb-proto = { path = "../kb-proto" }
+hidapi = "2.6"
+serde_json = "1"
