@@ -1,6 +1,7 @@
 //! Где на Keychron C3 Pro ANSI RGB находится каждый светодиод. Размеры в ширинах клавиши.
 
 use crate::lang::Texts;
+use kb_proto::Rgb;
 
 pub const LEDS: usize = 99;
 /// Светодиоды 0–86 под клавишами, остальные по бокам.
@@ -85,7 +86,8 @@ const ROWS: [(f32, Row); 6] = [
     ),
 ];
 
-/// Светодиоды в том порядке, в каком их нумерует прошивка.
+/// Клавиши идут в том порядке, в каком их нумерует прошивка, боковые полосы сверху вниз.
+/// Для отправки в клавиатуру порядок меняет [`to_wire`].
 pub fn leds() -> Vec<Led> {
     let mut out = Vec::with_capacity(LEDS);
     for (y, row) in ROWS {
@@ -102,6 +104,16 @@ pub fn leds() -> Vec<Led> {
             let (label, w) = ("", 0.3);
             out.push(Led { label, x, y, w });
         }
+    }
+    out
+}
+
+/// Порядок для клавиатуры. Правая полоса в ней подключена снизу вверх,
+/// хотя в описании QMK записана сверху вниз.
+pub fn to_wire(colors: &[Rgb]) -> Vec<Rgb> {
+    let mut out = colors.to_vec();
+    if let Some(right) = out.get_mut(LEDS - ROWS.len()..) {
+        right.reverse();
     }
     out
 }
@@ -131,6 +143,16 @@ pub fn groups() -> Vec<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_right_side_is_wired_upwards() {
+        let drawn: Vec<Rgb> = (0..LEDS as u8).map(|i| [i, 0, 0]).collect();
+        let wire = to_wire(&drawn);
+        assert_eq!(wire[..93], drawn[..93]);
+        let right: Vec<u8> = wire[93..].iter().map(|c| c[0]).collect();
+        assert_eq!(right, [98, 97, 96, 95, 94, 93]);
+        assert_eq!(leds()[93].y, 0.0);
+    }
 
     /// Номера сверены с описанием клавиатуры в QMK.
     #[test]

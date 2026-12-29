@@ -8,6 +8,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 const REPLY_TIMEOUT: Duration = Duration::from_millis(500);
+const ERASE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -149,6 +150,47 @@ impl<T: Transport> Keyboard<T> {
         Ok(())
     }
 
+    /// Что сейчас стоит в клавиатуре. Есть только в прошивке с реакцией.
+    pub fn reaction(&mut self) -> Result<Reaction, Error> {
+        let data = self.ask(Query::Reaction)?;
+        Reaction::parse(&data).ok_or(Error::BadReply("reaction"))
+    }
+
+    /// Меняет реакцию сразу, без записи в постоянную память.
+    pub fn set_reaction(&mut self, reaction: Reaction) -> Result<(), Error> {
+        self.exchange(reaction.encode()).map(drop)
+    }
+
+    /// Сколько кадров готово к показу и сколько помещается. `None`, пока идёт стирание.
+    pub fn frames(&mut self) -> Result<Option<(u16, u16)>, Error> {
+        let d = self.ask(Query::Frames)?;
+        let number = |i| u16::from_le_bytes([d[i], d[i + 1]]);
+        Ok((d[0] != 2).then(|| (number(1), number(3))))
+    }
+
+    /// Стирает прежнюю анимацию и пишет новую. Пустой список только стирает.
+    pub fn write_frames(&mut self, frames: &[Frame]) -> Result<(), Error> {
+        self.exchange(erase_frames())?;
+        let deadline = Instant::now() + ERASE_TIMEOUT;
+        loop {
+            match self.frames() {
+                Ok(Some((_, max))) if frames.len() > max as usize => {
+                    return Err(Error::BadReply("too many frames"));
+                }
+                Ok(Some(_)) => break,
+                Ok(None) | Err(Error::Timeout) if Instant::now() < deadline => {}
+                Ok(None) => return Err(Error::Timeout),
+                Err(e) => return Err(e),
+            }
+        }
+        if !frames.is_empty() {
+            for packet in kb_proto::write_frames(frames) {
+                self.exchange(packet)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn save_colors(&mut self) -> Result<(), Error> {
         self.exchange(kb_proto::save_colors()).map(drop)
     }
@@ -255,6 +297,11 @@ mod tests {
         silent: bool,
         unsupported: bool,
         colors: Vec<Rgb>,
+        reaction: [u8; 8],
+        /// Сколько ещё раз ответить, что идёт стирание.
+        erasing: u8,
+        frames: Vec<u8>,
+        frame_count: u8,
         brightness: Option<u8>,
         /// Округляет яркость вниз, как заводская прошивка.
         rounds_down: bool,
@@ -285,6 +332,24 @@ mod tests {
                         _ => theirs.copy_from_slice(bytes),
                     }
                 }
+                0x07 if p[1..3] == [0, 3] => self.reaction.copy_from_slice(&p[3..11]),
+                0x08 if p[1..3] == [0, 3] => r[3..11].copy_from_slice(&self.reaction),
+                0x07 if p[1..7] == *b"\0\x04ERAS" => {
+                    (self.erasing, self.frame_count) = (3, 0);
+                    self.frames.clear();
+                }
+                0x08 if p[1..3] == [0, 4] => {
+                    let state = if self.erasing > 0 { 2 } else { 0 };
+                    r[3..8].copy_from_slice(&[state, self.frame_count, 0, 0xAF, 1]);
+                    self.erasing = self.erasing.saturating_sub(1);
+                }
+                0x07 if p[1..3] == [0, 5] => {
+                    // Кадры идут подряд, сразу за заголовком, и только после стирания.
+                    let at = u32::from_le_bytes([p[3], p[4], p[5], p[6]]) as usize;
+                    assert_eq!((at, self.erasing), (16 + self.frames.len(), 0));
+                    self.frames.extend(&p[8..8 + p[7] as usize]);
+                }
+                0x07 if p[1..3] == [0, 6] => self.frame_count = p[3],
                 0x07 if p[1..3] == [3, 1] => {
                     let lost = (self.rounds_down && p[3] > 0) as u8;
                     self.brightness = Some(p[3] - lost);
@@ -336,6 +401,33 @@ mod tests {
         k.set_colors(80, &[[1, 2, 3]; 19]).unwrap();
         want[80..].fill([1, 2, 3]);
         assert_eq!(k.colors(99).unwrap(), want);
+    }
+
+    #[test]
+    fn reaction_and_frames_are_written() {
+        let mut k = Keyboard::new(Fake {
+            colors: vec![[0; 3]; 99],
+            ..Default::default()
+        });
+        let want = Reaction {
+            kind: Reaction::WAVE,
+            random: true,
+            ..Default::default()
+        };
+        k.set_reaction(want).unwrap();
+        assert_eq!(k.reaction().unwrap(), want);
+
+        let frame = Frame {
+            ms: 40,
+            smooth: false,
+            colors: vec![[1, 2, 3]; 99],
+        };
+        k.write_frames(&vec![frame.clone(); 3]).unwrap();
+        assert_eq!(k.frames().unwrap(), Some((3, 431)));
+        assert_eq!(k.link.frames.len(), 3 * 304);
+        assert!(k.write_frames(&vec![frame; 432]).is_err());
+        k.write_frames(&[]).unwrap();
+        assert_eq!(k.frames().unwrap(), Some((0, 431)));
     }
 
     #[test]

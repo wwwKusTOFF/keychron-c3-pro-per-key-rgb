@@ -58,6 +58,12 @@ pub struct Texts {
     pub brush_first: &'static str,
     pub brush_hint: &'static str,
     pub paint_group: &'static str,
+    pub react: &'static str,
+    pub react_hint: &'static str,
+    pub react_old: &'static str,
+    pub random: &'static str,
+    pub range: &'static str,
+    pub fade: &'static str,
     pub select: &'static str,
     pub nothing: &'static str,
     pub all: &'static str,
@@ -69,6 +75,10 @@ pub struct Texts {
     pub select_first: &'static str,
     pub selected_color: &'static str,
     pub palette: &'static str,
+    pub pipette: &'static str,
+    pub pipette_hint: &'static str,
+    pub palette_add: &'static str,
+    pub palette_remove: &'static str,
     pub undo: &'static str,
     pub paintings: &'static str,
     pub no_paintings: &'static str,
@@ -99,6 +109,8 @@ pub struct Texts {
     /// Красный, оранжевый, жёлтый, салатовый, зелёный, бирюзовый, голубой, синий,
     /// фиолетовый, розовый, белый, погасить.
     pub colors: [&'static str; 12],
+    /// Нет, вспышка, волна, свечение, ряд, жар.
+    pub reactions: [&'static str; 6],
     pub effects: [&'static str; 23],
 }
 
@@ -220,6 +232,12 @@ static EN: Texts = Texts {
     brush_first: "Choose a colour, then click the keys",
     brush_hint: "Drag: several keys. Right click: take a colour.",
     paint_group: "Paint:",
+    react: "Key press",
+    react_hint: "Click a key to see the reaction.",
+    react_old: "Reactions need the new keychorn firmware.",
+    random: "A new colour for each press",
+    range: "Range",
+    fade: "Fade",
     select: "Select:",
     nothing: "None",
     all: "All",
@@ -231,6 +249,10 @@ static EN: Texts = Texts {
     select_first: "Select some keys first",
     selected_color: "Colour of selected: {}",
     palette: "Preset colours",
+    pipette: "Pick from key (I)",
+    pipette_hint: "Click a key to take its colour. Esc: cancel.",
+    palette_add: "Save colour",
+    palette_remove: "Right click: remove from the palette",
     undo: "Undo (Ctrl+Z)",
     paintings: "My layouts",
     no_paintings: "None yet. Colour some keys and save them under a name.",
@@ -269,6 +291,7 @@ static EN: Texts = Texts {
         "White",
         "Off",
     ],
+    reactions: ["Off", "Flash", "Wave", "Glow", "Row", "Heat"],
     effects: [
         "Off",
         "Solid colour",
@@ -334,6 +357,12 @@ static ES: Texts = Texts {
     brush_first: "Elige un color y haz clic en las teclas",
     brush_hint: "Arrastrar: varias. Clic derecho: tomar color.",
     paint_group: "Pintar:",
+    react: "Pulsación",
+    react_hint: "Haz clic en una tecla para ver la reacción.",
+    react_old: "La reacción necesita el nuevo firmware keychorn.",
+    random: "Un color distinto en cada pulsación",
+    range: "Alcance",
+    fade: "Duración",
     select: "Elegir:",
     nothing: "Nada",
     all: "Todo",
@@ -345,6 +374,10 @@ static ES: Texts = Texts {
     select_first: "Primero selecciona teclas",
     selected_color: "Color de las seleccionadas: {}",
     palette: "Colores predefinidos",
+    pipette: "Cuentagotas (I)",
+    pipette_hint: "Haz clic en una tecla para tomar su color. Esc: cancelar.",
+    palette_add: "Guardar color",
+    palette_remove: "Clic derecho: quitar de la paleta",
     undo: "Deshacer (Ctrl+Z)",
     paintings: "Mis diseños",
     no_paintings: "Aún no hay. Colorea las teclas y guárdalas con un nombre.",
@@ -373,6 +406,7 @@ static ES: Texts = Texts {
         "Rojo", "Naranja", "Amarillo", "Lima", "Verde", "Turquesa", "Celeste", "Azul", "Violeta",
         "Rosa", "Blanco", "Apagar",
     ],
+    reactions: ["No", "Destello", "Onda", "Brillo", "Fila", "Calor"],
     effects: [
         "Apagado",
         "Un solo color",
@@ -438,6 +472,12 @@ static PL: Texts = Texts {
     brush_first: "Wybierz kolor i klikaj klawisze",
     brush_hint: "Przeciągnij: kilka. Prawy przycisk: pobierz kolor.",
     paint_group: "Pomaluj:",
+    react: "Naciśnięcie",
+    react_hint: "Kliknij klawisz, aby zobaczyć reakcję.",
+    react_old: "Reakcja wymaga nowego firmware keychorn.",
+    random: "Nowy kolor przy każdym naciśnięciu",
+    range: "Zasięg",
+    fade: "Zanikanie",
     select: "Zaznacz:",
     nothing: "Nic",
     all: "Wszystko",
@@ -449,6 +489,10 @@ static PL: Texts = Texts {
     select_first: "Najpierw zaznacz klawisze",
     selected_color: "Kolor zaznaczonych: {}",
     palette: "Gotowe kolory",
+    pipette: "Pipeta (I)",
+    pipette_hint: "Kliknij klawisz, aby pobrać jego kolor. Esc: anuluj.",
+    palette_add: "Zapisz kolor",
+    palette_remove: "Prawy przycisk: usuń z palety",
     undo: "Cofnij (Ctrl+Z)",
     paintings: "Moje układy kolorów",
     no_paintings: "Jeszcze brak. Pokoloruj klawisze i zapisz pod nazwą.",
@@ -487,6 +531,7 @@ static PL: Texts = Texts {
         "Biały",
         "Zgaś",
     ],
+    reactions: ["Brak", "Błysk", "Fala", "Poświata", "Rząd", "Żar"],
     effects: [
         "Wyłączone",
         "Jeden kolor",
@@ -552,6 +597,12 @@ static UK: Texts = Texts {
     brush_first: "Виберіть колір і клацайте клавіші",
     brush_hint: "Протягнути: кілька. Права кнопка: взяти колір.",
     paint_group: "Зафарбувати:",
+    react: "Натискання",
+    react_hint: "Клацніть клавішу, щоб побачити реакцію.",
+    react_old: "Для реакції потрібна нова прошивка keychorn.",
+    random: "Новий колір для кожного натискання",
+    range: "Дальність",
+    fade: "Згасання",
     select: "Виділити:",
     nothing: "Нічого",
     all: "Усе",
@@ -563,6 +614,10 @@ static UK: Texts = Texts {
     select_first: "Спершу виділіть клавіші",
     selected_color: "Колір виділених: {}",
     palette: "Готові кольори",
+    pipette: "Піпетка (I)",
+    pipette_hint: "Клацніть клавішу, щоб узяти її колір. Esc: скасувати.",
+    palette_add: "Зберегти колір",
+    palette_remove: "Права кнопка: прибрати з палітри",
     undo: "Скасувати (Ctrl+Z)",
     paintings: "Мої розфарбування",
     no_paintings: "Поки немає. Розфарбуйте клавіші та збережіть під назвою.",
@@ -601,6 +656,7 @@ static UK: Texts = Texts {
         "Білий",
         "Погасити",
     ],
+    reactions: ["Немає", "Спалах", "Хвиля", "Сяйво", "Ряд", "Жар"],
     effects: [
         "Вимкнено",
         "Один колір",
@@ -666,6 +722,12 @@ static RU: Texts = Texts {
     brush_first: "Выберите цвет и щёлкайте по клавишам",
     brush_hint: "Провести: несколько. Правая кнопка: взять цвет.",
     paint_group: "Закрасить:",
+    react: "Нажатие",
+    react_hint: "Щёлкните по клавише, чтобы увидеть реакцию.",
+    react_old: "Для реакции нужна новая прошивка keychorn.",
+    random: "Новый цвет на каждое нажатие",
+    range: "Дальность",
+    fade: "Затухание",
     select: "Выделить:",
     nothing: "Ничего",
     all: "Все",
@@ -677,6 +739,10 @@ static RU: Texts = Texts {
     select_first: "Сначала выделите клавиши",
     selected_color: "Цвет выделенных: {}",
     palette: "Готовые цвета",
+    pipette: "Пипетка (I)",
+    pipette_hint: "Щёлкните по клавише, чтобы взять её цвет. Esc: отмена.",
+    palette_add: "Сохранить цвет",
+    palette_remove: "Правая кнопка: убрать из палитры",
     undo: "Отменить (Ctrl+Z)",
     paintings: "Мои раскраски",
     no_paintings: "Пока нет. Раскрасьте клавиши и сохраните под именем.",
@@ -715,6 +781,7 @@ static RU: Texts = Texts {
         "Белый",
         "Погасить",
     ],
+    reactions: ["Нет", "Вспышка", "Волна", "Свечение", "Ряд", "Жар"],
     effects: kb_proto::EFFECTS,
 };
 
@@ -793,8 +860,20 @@ mod tests {
             let row = row + width(t.paint_group, 13.0) + width(t.brush_hint, 13.0);
             assert!(row <= 848.0, "{lang:?}: строка кисти {row}");
             check(t.brush_first, 13.0, 420.0);
-            check(t.brush, 13.0, 190.0);
-            check(t.selection, 13.0, 190.0);
+            for row in [&[t.brush, t.selection, t.react][..], &t.reactions] {
+                let row: f32 = row.iter().map(|s| width(s, 13.0) + 24.0).sum();
+                assert!(row <= 420.0, "{lang:?}: режимы {row}");
+            }
+            check(t.random, 13.0, 390.0);
+            check(t.pipette_hint, 13.0, 848.0);
+            let row = [t.pipette, t.palette_add, t.undo];
+            let row: f32 = row.iter().map(|s| width(s, 13.0) + 24.0).sum();
+            assert!(row <= 410.0, "{lang:?}: кнопки палитры {row}");
+            check(t.react_old, 13.0, 410.0);
+            check(t.react_hint, 13.0, 848.0);
+            for s in [t.range, t.fade] {
+                check(s, 13.0, 100.0);
+            }
         }
     }
 }

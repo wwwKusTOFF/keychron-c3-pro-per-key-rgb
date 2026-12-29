@@ -17,6 +17,13 @@
 #include QMK_KEYBOARD_H
 #include "via.h"
 #include "per_key.h"
+#include "frames.h"
+#include "reaction.h"
+#include <hal.h>
+
+// Из wear_leveling_internal.h: тот требует настроек драйвера, а нужны только эти двое.
+bool backing_store_unlock(void);
+bool backing_store_lock(void);
 
 _Static_assert(PER_KEY_LED_COUNT == RGB_MATRIX_LED_COUNT, "число светодиодов");
 
@@ -71,6 +78,65 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
 uint8_t per_key_effect_id(void) {
     return RGB_MATRIX_CUSTOM_per_key;
+}
+
+uint8_t per_key_frames_effect_id(void) {
+    return RGB_MATRIX_CUSTOM_per_key_frames;
+}
+
+// Сектор 5: 0x08020000–0x0803FFFF. Прошивка заканчивается раньше, это проверяет build.sh.
+#define FRAMES_SECTOR 5
+#define FRAMES_OFFSET 0x20000u
+
+const uint8_t *frames_flash(void) {
+    return (const uint8_t *)FLASH_BASE + FRAMES_OFFSET;
+}
+
+// Кэш данных может помнить байты, которые были до стирания или записи.
+static void drop_flash_cache(void) {
+    FLASH->ACR &= ~FLASH_ACR_DCEN;
+    FLASH->ACR |= FLASH_ACR_DCRST;
+    FLASH->ACR &= ~FLASH_ACR_DCRST;
+    FLASH->ACR |= FLASH_ACR_DCEN;
+}
+
+bool frames_flash_erase(void) {
+    backing_store_unlock();
+    bool ok = flashStartEraseSector(&EFLD1, FRAMES_SECTOR) == FLASH_NO_ERROR && flashWaitErase((BaseFlash *)&EFLD1) == FLASH_NO_ERROR;
+    backing_store_lock();
+    drop_flash_cache();
+    return ok;
+}
+
+bool frames_flash_write(uint32_t offset, const uint8_t *data, uint32_t length) {
+    if (offset > FRAMES_AREA || length > FRAMES_AREA - offset) {
+        return false;
+    }
+    backing_store_unlock();
+    bool ok = flashProgram(&EFLD1, FRAMES_OFFSET + offset, length, data) == FLASH_NO_ERROR;
+    backing_store_lock();
+    drop_flash_cache();
+    return ok;
+}
+
+// Клавиши стоят на x от 0 до 175. Боковым полосам даём место сразу за ними, а не 224,
+// и правую считаем снизу вверх, как она подключена на самом деле.
+void reaction_point(uint8_t led, int16_t *x, int16_t *y) {
+    const uint8_t left = 87, right = 93;
+    if (led >= right) {
+        *x = 187;
+        *y = g_led_config.point[left + (PER_KEY_LED_COUNT - 1 - led)].y;
+    } else {
+        *x = led >= left ? -12 : g_led_config.point[led].x;
+        *y = g_led_config.point[led].y;
+    }
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed && IS_KEYEVENT(record->event)) {
+        reaction_press(g_led_config.matrix_co[record->event.key.row][record->event.key.col], timer_read32());
+    }
+    return true;
 }
 
 void per_key_storage_read(uint8_t *buf, uint16_t offset, uint16_t length) {

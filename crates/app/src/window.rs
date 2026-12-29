@@ -1,5 +1,6 @@
 //! Окно подсветки. Создаётся по требованию и полностью закрывается.
 
+use crate::board;
 use crate::lang::{self, fill, t};
 use crate::painter::{Live, Painter};
 use crate::state::{Link, Shared};
@@ -28,6 +29,7 @@ const PRESETS: [(usize, u8, u8); 9] = [
 ];
 
 const LIGHT_SIZE: Vec2 = Vec2::new(460.0, 690.0);
+// С заголовком окно должно влезать на экран высотой 768.
 const PAINT_SIZE: Vec2 = Vec2::new(880.0, 690.0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -191,6 +193,7 @@ impl Window {
                 lighting, per_key, ..
             } => {
                 own_effect = per_key.map(|p| p.effect);
+                self.painter.reactions = per_key.is_some_and(|p| p.frames.is_some());
                 let light = self.shown_light(*lighting);
                 match own_effect {
                     None => Live::Stock,
@@ -215,8 +218,10 @@ impl Window {
     }
 
     fn send_colors(&self) {
-        let colors = self.painter.colors().to_vec();
+        let colors = board::to_wire(self.painter.colors());
         let _ = self.commands.send(Command::Colors(colors));
+        let reaction = self.painter.reaction();
+        let _ = self.commands.send(Command::Reaction(reaction));
     }
 
     /// Сразу после правки верим себе, а не последнему опросу клавиатуры.
@@ -327,7 +332,7 @@ fn row<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R) -
     .inner
 }
 
-fn percent(ui: &mut egui::Ui, name: &str, value: &mut u8) -> bool {
+pub fn percent(ui: &mut egui::Ui, name: &str, value: &mut u8) -> bool {
     let mut p = (*value as f32 / 2.55).round() as u8;
     let changed = row(ui, name, |ui| {
         ui.spacing_mut().slider_width = 240.0;
@@ -446,7 +451,7 @@ mod tests {
         sent.try_iter()
             .filter_map(|c| match c {
                 Command::Set(change) => Some(change),
-                Command::Colors(_) if per_key.is_some() => None,
+                Command::Colors(_) | Command::Reaction(_) if per_key.is_some() => None,
                 _ => panic!("неожиданная команда"),
             })
             .collect()
@@ -517,6 +522,7 @@ mod tests {
         let ours = Some(PerKey {
             leds: 99,
             effect: 23,
+            frames: None,
         });
         let at = pos2(120.0, 423.0);
         assert_eq!(press_on(ours, 14, at, at), [Change::Effect(23)]);

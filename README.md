@@ -1,6 +1,7 @@
 # Keychorn
 
-[Русский](README.ru.md)
+[Русский](README.ru.md) · Website: [English](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/), [Українська](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/uk/), [Español](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/es/), [Polski](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/pl/),
+[Русский](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/ru/)
 
 A small Windows tray app and QMK firmware for the **Keychron C3 Pro ANSI RGB** that let you give every key its own
 colour. No browser, no installation. Unofficial, not affiliated with Keychron.
@@ -14,11 +15,18 @@ colour. No browser, no installation. Unofficial, not affiliated with Keychron.
 | Effect, colour, brightness and speed from the tray and a window | yes | yes |
 | Backup of the keyboard settings to a file | yes | yes |
 | A separate colour for each of the 87 keys and 12 side LEDs | no | yes |
+| A reaction to key presses on top of your colours | no | yes, from 0.4.0 |
 
 - **Brush:** choose a colour once, then click the keys you want in it, or drag across several. A right click takes the
   colour of a key.
 - **Selection:** select keys first, then choose their colour. Select by clicking, by dragging a
   frame, as an area with Shift, or one by one with Ctrl.
+- **Key press:** a flash, a wave, a glow around the key, a run along the row, or heat. With heat the keyboard is
+  dark blue, and the more often you press a key, the closer it gets to red-hot, warming the keys around it. For the others you set the colour (or a new one for
+  each press), speed, range and fade. Click a key in the window to preview it. The keyboard plays it by itself, the app
+  does not have to be running.
+- **Colours:** save your own colours to the palette (up to 24) and use the picker (the I key) to take the colour of any
+  key that is already painted.
 - Layouts are saved under names on your computer. The current one is also stored in the keyboard itself.
 - Languages: English, Spanish, Polish, Ukrainian, Russian. The app starts in your Windows language; you can change it
   in the window or in the tray menu.

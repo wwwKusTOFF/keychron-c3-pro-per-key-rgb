@@ -5,6 +5,7 @@ mod board;
 mod lang;
 mod painter;
 mod paintings;
+mod reaction;
 mod state;
 mod window;
 mod worker;

@@ -50,6 +50,8 @@ pub enum Query {
         first: u8,
         count: u8,
     },
+    Reaction,
+    Frames,
 }
 
 impl Query {
@@ -74,6 +76,8 @@ impl Query {
                 assert!(count as usize <= MAX_COLORS);
                 vec![0x08, PER_KEY, 0x02, first, count]
             }
+            Query::Reaction => vec![0x08, PER_KEY, 0x03],
+            Query::Frames => vec![0x08, PER_KEY, 0x04],
         };
         let mut packet = [0; PACKET];
         packet[..head.len()].copy_from_slice(&head);
@@ -128,11 +132,142 @@ pub fn set_colors(first: u8, colors: &[Rgb]) -> ([u8; PACKET], usize) {
     (packet, 5 + bytes.len())
 }
 
-/// Записывает свои цвета в постоянную память. Её ресурс ограничен.
+/// Записывает свои цвета и реакцию в постоянную память. Её ресурс ограничен.
 pub fn save_colors() -> ([u8; PACKET], usize) {
     let mut packet = [0; PACKET];
     packet[..2].copy_from_slice(&[0x09, PER_KEY]);
     (packet, 2)
+}
+
+/// Как подсветка отвечает на нажатие. Смысл чисел описан в firmware/keychorn/reaction.c.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub kind: u8,
+    /// Каждому нажатию свой цвет.
+    pub random: bool,
+    pub color: Rgb,
+    pub speed: u8,
+    pub range: u8,
+    pub fade: u8,
+}
+
+impl Default for Reaction {
+    fn default() -> Self {
+        Self {
+            kind: Self::NONE,
+            random: false,
+            color: [255; 3],
+            speed: 100,
+            range: 60,
+            fade: 50,
+        }
+    }
+}
+
+impl Reaction {
+    pub const NONE: u8 = 0;
+    pub const FLASH: u8 = 1;
+    pub const WAVE: u8 = 2;
+    pub const GLOW: u8 = 3;
+    pub const ROW: u8 = 4;
+    pub const HEAT: u8 = 5;
+
+    pub fn parse(data: &[u8]) -> Option<Self> {
+        match *data {
+            [
+                kind @ ..=Self::HEAT,
+                random @ ..=1,
+                r,
+                g,
+                b,
+                speed,
+                range,
+                fade,
+                ..,
+            ] => Some(Self {
+                kind,
+                random: random == 1,
+                color: [r, g, b],
+                speed,
+                range,
+                fade,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Меняет реакцию без записи в память.
+    pub fn encode(self) -> ([u8; PACKET], usize) {
+        let [r, g, b] = self.color;
+        command(
+            0x03,
+            &[
+                self.kind,
+                self.random as u8,
+                r,
+                g,
+                b,
+                self.speed,
+                self.range,
+                self.fade,
+            ],
+        )
+    }
+}
+
+fn command(id: u8, data: &[u8]) -> ([u8; PACKET], usize) {
+    let mut packet = [0; PACKET];
+    packet[..3].copy_from_slice(&[0x07, PER_KEY, id]);
+    packet[3..3 + data.len()].copy_from_slice(data);
+    (packet, 3 + data.len())
+}
+
+/// Кадр своей анимации в том виде, в каком он лежит в клавиатуре.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    /// Не ноль.
+    pub ms: u16,
+    /// Плавно перейти в следующий кадр.
+    pub smooth: bool,
+    pub colors: Vec<Rgb>,
+}
+
+pub const FRAME_LEDS: usize = 99;
+const FRAME_SIZE: usize = 304;
+/// Перед кадрами лежит заголовок, его пишет сама прошивка.
+const FRAMES_START: u32 = 16;
+const FRAMES_CHUNK: usize = 24;
+
+/// Команды записи кадров по порядку. Последняя проверяет запись и включает анимацию.
+pub fn write_frames(frames: &[Frame]) -> Vec<([u8; PACKET], usize)> {
+    let mut bytes = Vec::with_capacity(frames.len() * FRAME_SIZE);
+    for frame in frames {
+        assert_eq!(frame.colors.len(), FRAME_LEDS);
+        bytes.extend(frame.ms.to_le_bytes());
+        bytes.extend([frame.smooth as u8, 0]);
+        bytes.extend(frame.colors.as_flattened());
+        bytes.extend([0; 3]);
+    }
+    let mut out = Vec::new();
+    for (i, part) in bytes.chunks(FRAMES_CHUNK).enumerate() {
+        let at = FRAMES_START + (i * FRAMES_CHUNK) as u32;
+        let mut data = at.to_le_bytes().to_vec();
+        data.push(part.len() as u8);
+        data.extend(part);
+        out.push(command(0x05, &data));
+    }
+    let sum = bytes.iter().fold(2_166_136_261u32, |h, b| {
+        (h ^ *b as u32).wrapping_mul(16_777_619)
+    });
+    let mut data = (frames.len() as u16).to_le_bytes().to_vec();
+    data.extend(sum.to_le_bytes());
+    out.push(command(0x06, &data));
+    out
+}
+
+/// Клавиатура стирает уже после ответа и на секунду-другую замирает.
+pub fn erase_frames() -> ([u8; PACKET], usize) {
+    command(0x04, b"ERAS")
 }
 
 /// Возможности прошивки keychorn.
@@ -141,14 +276,21 @@ pub struct PerKey {
     pub leds: u8,
     /// Номер эффекта «Свои цвета».
     pub effect: u8,
+    /// Номер эффекта «Своя анимация». Есть, если прошивка умеет реакцию и кадры.
+    pub frames: Option<u8>,
 }
 
 impl PerKey {
     /// `None`, если это не наша прошивка или её версия незнакома.
     pub fn parse(data: &[u8]) -> Option<Self> {
         match *data {
-            [b'K', b'C', 1, leds, effect, ..] if leds > 0 && effect > 0 => {
-                Some(Self { leds, effect })
+            [b'K', b'C', 1, leds, effect, features, frames, ..] if leds > 0 && effect > 0 => {
+                let frames = (features >= 1 && frames > 0).then_some(frames);
+                Some(Self {
+                    leds,
+                    effect,
+                    frames,
+                })
             }
             _ => None,
         }
@@ -259,10 +401,53 @@ mod tests {
         let info = PerKey {
             leds: 99,
             effect: 23,
+            frames: None,
         };
-        assert_eq!(PerKey::parse(b"KC\x01\x63\x17\0"), Some(info));
-        assert_eq!(PerKey::parse(b"KC\x02\x63\x17\0"), None);
+        assert_eq!(PerKey::parse(b"KC\x01\x63\x17\0\0"), Some(info));
+        let new = PerKey {
+            frames: Some(24),
+            ..info
+        };
+        assert_eq!(PerKey::parse(b"KC\x01\x63\x17\x01\x18"), Some(new));
+        assert_eq!(PerKey::parse(b"KC\x02\x63\x17\0\0"), None);
         assert_eq!(PerKey::parse(&[0; 5]), None);
+    }
+
+    #[test]
+    fn reaction_round_trips() {
+        let r = Reaction {
+            kind: Reaction::ROW,
+            random: true,
+            color: [1, 2, 3],
+            speed: 4,
+            range: 5,
+            fade: 6,
+        };
+        let (p, n) = r.encode();
+        assert_eq!(
+            (&p[..12], n),
+            (&[7, 0, 3, 4, 1, 1, 2, 3, 4, 5, 6, 0][..], 11)
+        );
+        assert_eq!(Reaction::parse(&p[3..]), Some(r));
+        assert_eq!(Reaction::parse(&[6, 0, 0, 0, 0, 0, 0, 0]), None);
+    }
+
+    #[test]
+    fn frames_are_cut_into_packets() {
+        let frame = Frame {
+            ms: 0x0102,
+            smooth: true,
+            colors: vec![[7; 3]; FRAME_LEDS],
+        };
+        let packets = write_frames(&[frame.clone(), frame]);
+        assert_eq!(packets.len(), 608usize.div_ceil(24) + 1);
+        assert_eq!(
+            packets[0].0[..13],
+            [7, 0, 5, 16, 0, 0, 0, 24, 2, 1, 1, 0, 7]
+        );
+        assert_eq!(packets[1].0[3], 40);
+        assert_eq!(packets.last().unwrap().0[..5], [7, 0, 6, 2, 0]);
+        assert_eq!(erase_frames().0[..8], *b"\x07\0\x04ERAS\0");
     }
 
     #[test]

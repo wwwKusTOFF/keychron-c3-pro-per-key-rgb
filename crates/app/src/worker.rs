@@ -2,7 +2,7 @@
 
 use crate::state::{Backup, Link, Shared};
 use kb_device::{Error, Keyboard, backup};
-use kb_proto::{Change, Rgb};
+use kb_proto::{Change, Reaction, Rgb};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -15,6 +15,8 @@ pub enum Command {
     Set(Change),
     /// Все свои цвета сразу. На заводской прошивке ничего не делает.
     Colors(Vec<Rgb>),
+    /// На прошивке без реакции ничего не делает.
+    Reaction(Reaction),
     Backup(PathBuf),
     Quit,
 }
@@ -38,11 +40,13 @@ pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
         let mut quit = false;
         let mut changes = Vec::new();
         let mut colors = None;
+        let mut reaction = None;
         let mut backups = Vec::new();
         for command in first.into_iter().chain(commands.try_iter()) {
             match command {
                 Command::Set(change) => merge(&mut changes, change),
                 Command::Colors(new) => colors = Some(new),
+                Command::Reaction(new) => reaction = Some(new),
                 Command::Backup(path) => backups.push(path),
                 Command::Quit => quit = true,
             }
@@ -56,6 +60,13 @@ pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
                     && own.leds as usize == colors.len()
                 {
                     k.set_colors(0, colors)?;
+                    colors_unsaved = true;
+                    save_at = Some(Instant::now() + SAVE_DELAY);
+                }
+                if let Some(reaction) = reaction
+                    && k.per_key()?.is_some_and(|own| own.frames.is_some())
+                {
+                    k.set_reaction(reaction)?;
                     colors_unsaved = true;
                     save_at = Some(Instant::now() + SAVE_DELAY);
                 }

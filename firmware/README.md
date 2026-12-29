@@ -2,8 +2,9 @@
 
 [Русский](README.ru.md)
 
-Regular QMK with VIA and one added effect, no. 23 "My colours": each of the 99 LEDs has its own colour, stored in
-the keyboard. The 22 stock effects and their numbers are unchanged.
+Regular QMK with VIA and two added effects. No. 23 "My colours": each of the 99 LEDs has its own colour, stored in
+the keyboard, and key presses can light up on top. No. 24 plays an animation made of frames; the app has no editor
+for it yet. The 22 stock effects and their numbers are unchanged.
 
 So far flashed on **one** keyboard only. Both firmwares, this one and the stock one, were verified by reading them back
 from the chip. The commands and colours were checked by software; pressing every key by hand has not been done yet.
@@ -57,13 +58,20 @@ flashing does not touch it.
 
 | Packet | Action |
 |---|---|
-| `08 00 01` | reply from byte 3: `'K' 'C'`, version, number of LEDs, effect number |
+| `08 00 01` | reply from byte 3: `'K' 'C'`, version, number of LEDs, effect number, features (1: reactions and frames), animation effect number |
 | `08 00 02 first count` | read colours, up to 9 at a time, RGB from byte 5 |
 | `07 00 02 first count RGB…` | change colours without saving them |
-| `09 00` | save the colours to permanent memory |
+| `08 00 03` | read the reaction, 8 bytes from byte 3 |
+| `07 00 03 kind random R G B speed range fade` | change the reaction without saving it. Kinds: 0 off, 1 flash, 2 wave, 3 glow, 4 row, 5 heat |
+| `09 00` | save the colours and the reaction to permanent memory |
+| `08 00 04` | reply from byte 3: state (0 empty, 1 ready, 2 erasing), frames now, frames at most (2 bytes each) |
+| `07 00 04 'E' 'R' 'A' 'S'` | erase the animation; the keyboard freezes for a second or two |
+| `07 00 05 offset(4) length data` | write up to 24 bytes, a multiple of 4. Frames start at offset 16, 304 bytes each, see `frames.h` |
+| `07 00 06 count(2) checksum(4)` | check the frames (FNV-1a) and switch the animation on |
 | `07 00 10 'B' 'O' 'O' 'T'` | enter the bootloader |
 
-A bad command comes back with `FF` as its first byte. LEDs 0–86 are under the keys, 87–98 are on the sides.
+A bad command comes back with `FF` as its first byte. LEDs 0–86 are under the keys, 87–92 on the left from top to bottom, 93–98 on the right from
+bottom to top.
 
 ## Building
 

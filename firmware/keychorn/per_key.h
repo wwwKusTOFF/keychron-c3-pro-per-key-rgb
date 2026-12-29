@@ -9,10 +9,21 @@
 #define PER_KEY_VERSION 1
 
 enum per_key_value_id {
-    // Чтение: 'K', 'C', версия, число светодиодов, номер эффекта «свои цвета».
+    // Чтение: 'K', 'C', версия, число светодиодов, номер эффекта «свои цвета»,
+    // возможности (1: реакция и кадры), номер эффекта «своя анимация».
+    // Версия остаётся 1: старые программы продолжают работать, у старых прошивок здесь нули.
     PER_KEY_INFO = 0x01,
     // Чтение и запись: первый светодиод, количество (до 9), затем R, G, B на каждый.
     PER_KEY_COLORS = 0x02,
+    // Чтение и запись: 8 байт настроек, см. reaction.h.
+    PER_KEY_REACTION = 0x03,
+    // Чтение: состояние (0 пусто, 1 готово, 2 стирается), кадров сейчас и всего (по 2 байта).
+    // Запись с паролем "ERAS": стереть. Клавиатура замирает на секунду-другую.
+    PER_KEY_FRAMES = 0x04,
+    // Запись: смещение (4 байта), длина (до 24, кратна 4), данные.
+    PER_KEY_FRAMES_DATA = 0x05,
+    // Запись: число кадров (2 байта), сумма FNV-1a всех кадров (4 байта).
+    PER_KEY_FRAMES_COMMIT = 0x06,
     // Запись с паролем "BOOT": перейти в загрузчик.
     PER_KEY_BOOTLOADER = 0x10,
 };
@@ -26,6 +37,7 @@ bool per_key_command(uint8_t *data, uint8_t length);
 
 // Связь с прошивкой, в тестах подменяется.
 uint8_t per_key_effect_id(void);
+uint8_t per_key_frames_effect_id(void);
 void    per_key_storage_read(uint8_t *buf, uint16_t offset, uint16_t length);
 void    per_key_storage_write(const uint8_t *buf, uint16_t offset, uint16_t length);
 void    per_key_enter_bootloader(void);

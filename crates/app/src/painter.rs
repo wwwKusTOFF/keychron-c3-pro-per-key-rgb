@@ -3,18 +3,21 @@
 use crate::board::{self, Group, LEDS, Led};
 use crate::lang::{fill, t};
 use crate::paintings::{Note, Paintings};
-use crate::window::gradient;
+use crate::reaction::Preview;
+use crate::window::{gradient, percent};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Vec2, ecolor::Hsva,
 };
-use kb_proto::Rgb;
+use kb_proto::{Reaction, Rgb};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const UNIT: f32 = 44.0;
 const SAVE_DELAY: Duration = Duration::from_secs(1);
 const UNDO_LIMIT: usize = 100;
+/// Два ряда под готовыми цветами.
+const PALETTE_LIMIT: usize = 24;
 
 /// Названия лежат в `Texts::colors` в том же порядке.
 const PALETTE: [Rgb; 12] = [
@@ -49,6 +52,8 @@ enum Mode {
     Brush,
     /// Сначала выделяются клавиши, потом для них подбирается цвет.
     Select,
+    /// Настройка реакции на нажатие, щелчок по клавише её показывает.
+    React,
 }
 
 #[derive(Default, PartialEq, Debug)]
@@ -79,6 +84,11 @@ pub struct Painter {
     save_at: Option<Instant>,
     name: String,
     delete: Option<String>,
+    /// Следующий щелчок по клавише берёт её цвет.
+    pipette: bool,
+    preview: Preview,
+    /// Умеет ли прошивка реакцию на нажатие.
+    pub reactions: bool,
     note: Option<Note>,
 }
 
@@ -102,6 +112,9 @@ impl Painter {
             save_at: None,
             name: String::new(),
             delete: None,
+            pipette: false,
+            preview: Preview::new(board::leds().iter().map(middle).collect()),
+            reactions: false,
             note,
         }
     }
@@ -110,12 +123,24 @@ impl Painter {
         &self.book.current
     }
 
+    pub fn reaction(&self) -> Reaction {
+        self.book.reaction
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, live: Live) -> Outcome {
-        let before = self.book.current.clone();
+        let before = (self.book.current.clone(), self.book.reaction);
         let mut show = false;
 
         self.board(ui);
         ui.horizontal(|ui| {
+            if self.pipette {
+                ui.label(t().pipette_hint);
+                return;
+            }
+            if self.mode == Mode::React {
+                ui.label(t().react_hint);
+                return;
+            }
             let brush = self.mode == Mode::Brush;
             ui.label(if brush { t().paint_group } else { t().select });
             let mut wanted = None;
@@ -161,7 +186,7 @@ impl Painter {
             });
         });
 
-        let changed = self.book.current != before;
+        let changed = (&self.book.current, self.book.reaction) != (&before.0, before.1);
         self.autosave(ui, changed);
         Outcome { changed, show }
     }
@@ -173,16 +198,38 @@ impl Painter {
             let at = area.min + Vec2::new(led.x, led.y) * UNIT;
             Rect::from_min_size(at, Vec2::new(led.w, 1.0) * UNIT).shrink(2.0)
         };
-        let brush = self.mode == Mode::Brush;
+        let pipette = self.pipette;
+        let sample = if pipette {
+            self.pipette_over(ui, &response, place)
+        } else {
+            None
+        };
+        let brush = !pipette && self.mode == Mode::Brush;
+        let select = !pipette && self.mode == Mode::Select;
         if brush {
             self.brush_over(ui, &response, place);
+        }
+        let now = Instant::now();
+        let react = self.mode == Mode::React;
+        if react
+            && !pipette
+            && response.is_pointer_button_down_on()
+            && ui.input(|i| i.pointer.primary_pressed())
+            && let Some(at) = response.interact_pointer_pos()
+            && let Some(led) = self.leds.iter().position(|led| place(led).contains(at))
+        {
+            self.preview.press(&self.book.reaction, led, now);
+        }
+        let moving = react && self.preview.alive(&self.book.reaction, now);
+        if moving {
+            ui.ctx().request_repaint();
         }
         let (add, area_mode, origin) = ui.input(|i| {
             let m = i.modifiers;
             (m.command, m.shift, i.pointer.press_origin())
         });
 
-        if !brush
+        if select
             && response.clicked()
             && let Some(at) = response.interact_pointer_pos()
         {
@@ -214,7 +261,7 @@ impl Painter {
             };
         }
         let mut frame = None;
-        if !brush
+        if select
             && response.dragged()
             && let (Some(from), Some(to)) = (origin, response.interact_pointer_pos())
         {
@@ -230,7 +277,12 @@ impl Painter {
         let accent = ui.visuals().strong_text_color();
         for (i, led) in self.leds.iter().enumerate() {
             let rect = place(led);
-            let [r, g, b] = self.book.current[i];
+            let mut color = self.book.current[i];
+            if moving || (react && self.book.reaction.kind == Reaction::HEAT) {
+                let reaction = &self.book.reaction;
+                color = self.preview.apply(reaction, i, now, color);
+            }
+            let [r, g, b] = color;
             let fill = Color32::from_rgb(r, g, b);
             painter.rect(
                 rect,
@@ -270,8 +322,83 @@ impl Painter {
                 painter.rect_stroke(rect, 4.0, Stroke::new(3.0, accent), StrokeKind::Inside);
             }
         }
+        if let Some((at, [r, g, b])) = sample {
+            // Взятый цвет рядом с указателем, чтобы не гадать по цвету клавиши.
+            let rect = Rect::from_min_size(at + Vec2::new(14.0, -34.0), Vec2::splat(26.0));
+            let fill = Color32::from_rgb(r, g, b);
+            painter.rect_filled(rect.expand(2.0), 6.0, Color32::BLACK);
+            let edge = Stroke::new(2.0, Color32::WHITE);
+            painter.rect(rect, 5.0, fill, edge, StrokeKind::Inside);
+        }
         if let Some(rect) = frame {
             painter.rect_stroke(rect, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
+        }
+    }
+
+    /// Показывает цвет клавиши под указателем, а по щелчку берёт его.
+    fn pipette_over(
+        &mut self,
+        ui: &egui::Ui,
+        response: &Response,
+        place: impl Fn(&Led) -> Rect,
+    ) -> Option<(Pos2, Rgb)> {
+        self.stroke = None;
+        let at = response.interact_pointer_pos().or(response.hover_pos())?;
+        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        let hit = self.leds.iter().position(|led| place(led).contains(at))?;
+        let color = self.book.current[hit];
+        if response.clicked() || response.drag_stopped() {
+            self.pipette = false;
+            if self.mode == Mode::Select && !self.selected.contains(&true) {
+                // Красить пока нечего: цвет достаётся кисти.
+                self.set_mode(Mode::Brush);
+            }
+            self.choose(color);
+            return None;
+        }
+        Some((at, color))
+    }
+
+    /// Можно ли сейчас куда-нибудь применить цвет из палитры.
+    fn can_choose(&self) -> bool {
+        match self.mode {
+            Mode::Brush => true,
+            Mode::Select => self.selected.contains(&true),
+            Mode::React => self.has_color(),
+        }
+    }
+
+    /// Готовый цвет: кисти, выделенным клавишам или реакции.
+    fn choose(&mut self, new: Rgb) {
+        if !self.can_choose() {
+            return;
+        }
+        self.hsv = to_hsv(new);
+        match self.mode {
+            Mode::Brush => self.brush = new,
+            Mode::Select => {
+                self.remember();
+                self.fill(new);
+            }
+            Mode::React => {
+                self.book.reaction.color = new;
+                self.book.reaction.random = false;
+            }
+        }
+    }
+
+    /// Цвет, который сейчас настроен.
+    fn chosen(&self) -> Rgb {
+        let mut selected = (0..LEDS).filter(|&i| self.selected[i]);
+        let [r, g, b, _] = color(self.hsv).to_array();
+        match self.mode {
+            Mode::Brush => self.brush,
+            Mode::React => self.book.reaction.color,
+            Mode::Select => match selected.next().map(|i| self.book.current[i]) {
+                // Полосы округляют, поэтому точный цвет берём с самих клавиш.
+                Some(first) if selected.all(|i| self.book.current[i] == first) => first,
+                _ => [r, g, b],
+            },
         }
     }
 
@@ -325,9 +452,13 @@ impl Painter {
 
     fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        self.pipette = false;
         self.selected.fill(false);
         self.anchor = None;
-        self.hsv = to_hsv(self.brush);
+        self.hsv = to_hsv(match mode {
+            Mode::React => self.book.reaction.color,
+            _ => self.brush,
+        });
     }
 
     /// Показывает в палитре цвет выделенных клавиш, если он у них один.
@@ -344,20 +475,34 @@ impl Painter {
 
     fn picker(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            for (mode, name) in [(Mode::Brush, t().brush), (Mode::Select, t().selection)] {
+            for (mode, name) in [
+                (Mode::Brush, t().brush),
+                (Mode::Select, t().selection),
+                (Mode::React, t().react),
+            ] {
                 if ui.selectable_label(self.mode == mode, name).clicked() && self.mode != mode {
                     self.set_mode(mode);
                 }
             }
         });
+        let react = self.mode == Mode::React;
+        if react {
+            self.reaction_kind(ui);
+        }
         let brush = self.mode == Mode::Brush;
         let count = self.selected.iter().filter(|s| **s).count();
-        ui.strong(match count {
-            _ if brush => t().brush_first.to_string(),
-            0 => t().select_first.to_string(),
-            n => fill(t().selected_color, n),
-        });
-        ui.add_enabled_ui(brush || count > 0, |ui| {
+        if !react {
+            ui.strong(match count {
+                _ if brush => t().brush_first.to_string(),
+                0 => t().select_first.to_string(),
+                n => fill(t().selected_color, n),
+            });
+        }
+        let enabled = match react {
+            true => self.has_color(),
+            false => brush || count > 0,
+        };
+        ui.add_enabled_ui(enabled, |ui| {
             let [h, s, v] = self.hsv;
             let [hue, saturation, value] = &mut self.hsv;
             let moved = [
@@ -365,10 +510,12 @@ impl Painter {
                 gradient(ui, t().saturation, saturation, |t| color([h, t, v.max(90)])),
                 gradient(ui, t().brightness, value, |t| color([h, s, t])),
             ];
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(418.0, 36.0), Sense::hover());
-            let edge = Stroke::new(1.0, ui.visuals().weak_text_color());
-            ui.painter()
-                .rect(rect, 5.0, color(self.hsv), edge, StrokeKind::Inside);
+            if !react {
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(418.0, 36.0), Sense::hover());
+                let edge = Stroke::new(1.0, ui.visuals().weak_text_color());
+                ui.painter()
+                    .rect(rect, 5.0, color(self.hsv), edge, StrokeKind::Inside);
+            }
             if moved[0] {
                 // У белого и чёрного оттенка нет: без этого полоса ничего бы не меняла.
                 self.hsv[1..]
@@ -377,7 +524,10 @@ impl Painter {
                     .for_each(|x| *x = 255);
             }
             let [r, g, b, _] = color(self.hsv).to_array();
-            if moved.contains(&true) && brush {
+            if moved.contains(&true) && react {
+                self.book.reaction.color = [r, g, b];
+                self.book.reaction.random = false;
+            } else if moved.contains(&true) && brush {
                 self.brush = [r, g, b];
             } else if moved.contains(&true) {
                 if !self.picking {
@@ -387,44 +537,121 @@ impl Painter {
                 self.fill([r, g, b]);
             }
         });
+        if react {
+            self.reaction_shape(ui);
+        }
         if !ui.input(|i| i.pointer.any_down()) {
             self.picking = false;
         }
     }
 
+    /// Есть ли у выбранной реакции свой цвет. У жара цвета заданы.
+    fn has_color(&self) -> bool {
+        ![Reaction::NONE, Reaction::HEAT].contains(&self.book.reaction.kind)
+    }
+
+    fn reaction_kind(&mut self, ui: &mut egui::Ui) {
+        let kind = &mut self.book.reaction.kind;
+        ui.horizontal(|ui| {
+            for (value, name) in t().reactions.into_iter().enumerate() {
+                ui.selectable_value(kind, value as u8, name);
+            }
+        });
+    }
+
+    fn reaction_shape(&mut self, ui: &mut egui::Ui) {
+        let colored = self.has_color();
+        let r = &mut self.book.reaction;
+        let moves = [Reaction::WAVE, Reaction::ROW, Reaction::HEAT].contains(&r.kind);
+        let spreads = moves || r.kind == Reaction::GLOW;
+        ui.add_enabled_ui(r.kind != Reaction::NONE, |ui| {
+            ui.add_enabled_ui(colored, |ui| ui.checkbox(&mut r.random, t().random));
+            ui.add_enabled_ui(moves, |ui| percent(ui, t().speed, &mut r.speed));
+            ui.add_enabled_ui(spreads, |ui| percent(ui, t().range, &mut r.range));
+            percent(ui, t().fade, &mut r.fade);
+        });
+    }
+
     fn palette(&mut self, ui: &mut egui::Ui) {
         ui.strong(t().palette);
-        let brush = self.mode == Mode::Brush;
-        let enabled = brush || self.selected.contains(&true);
+        let enabled = self.can_choose();
+        let chosen = match self.mode {
+            Mode::Brush => Some(self.brush),
+            Mode::React if enabled && !self.book.reaction.random => Some(self.book.reaction.color),
+            _ => None,
+        };
+        let swatch = |ui: &mut egui::Ui, [r, g, b]: Rgb| {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            let edge = match chosen == Some([r, g, b]) || response.hovered() && enabled {
+                true => Stroke::new(2.0, ui.visuals().strong_text_color()),
+                false => Stroke::new(1.0, ui.visuals().weak_text_color()),
+            };
+            let fill = Color32::from_rgb(r, g, b);
+            ui.painter().rect(rect, 5.0, fill, edge, StrokeKind::Inside);
+            response
+        };
+        let (mut wanted, mut remove) = (None, None);
         ui.horizontal(|ui| {
-            for (name, [r, g, b]) in t().colors.into_iter().zip(PALETTE) {
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                let chosen = brush && self.brush == [r, g, b];
-                let edge = match chosen || response.hovered() && enabled {
-                    true => Stroke::new(2.0, ui.visuals().strong_text_color()),
-                    false => Stroke::new(1.0, ui.visuals().weak_text_color()),
-                };
-                let fill = Color32::from_rgb(r, g, b);
-                ui.painter().rect(rect, 5.0, fill, edge, StrokeKind::Inside);
-                let clicked = response.on_hover_text(name).clicked();
-                if clicked && brush {
-                    self.take([r, g, b]);
-                } else if clicked && enabled {
-                    self.remember();
-                    self.hsv = to_hsv([r, g, b]);
-                    self.fill([r, g, b]);
+            for (name, color) in t().colors.into_iter().zip(PALETTE) {
+                if swatch(ui, color).on_hover_text(name).clicked() {
+                    wanted = Some(color);
                 }
             }
         });
-        let typing = ui.ctx().memory(|m| m.focused().is_some());
-        let shortcut = !typing && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z));
-        let button = ui.add_enabled(!self.undo.is_empty(), egui::Button::new(t().undo));
-        if (button.clicked() || shortcut)
-            && let Some(old) = self.undo.pop()
-        {
-            self.book.current = old;
-            self.selection_changed();
+        for (row, colors) in self.book.palette.chunks(PALETTE.len()).enumerate() {
+            ui.horizontal(|ui| {
+                for (i, &color) in colors.iter().enumerate() {
+                    let response = swatch(ui, color).on_hover_text(t().palette_remove);
+                    if response.clicked() {
+                        wanted = Some(color);
+                    } else if response.secondary_clicked() {
+                        remove = Some(row * PALETTE.len() + i);
+                    }
+                }
+            });
         }
+        if let Some(color) = wanted {
+            self.choose(color);
+        }
+
+        let typing = ui.ctx().memory(|m| m.focused().is_some());
+        let key = |ui: &egui::Ui, modifiers, key| {
+            !typing && ui.input_mut(|i| i.consume_key(modifiers, key))
+        };
+        ui.horizontal(|ui| {
+            // Без выделения пипетка тоже нужна: она отдаст цвет кисти.
+            let ready = self.mode != Mode::React || self.has_color();
+            let button = egui::Button::selectable(self.pipette, t().pipette);
+            if ui.add_enabled(ready, button).clicked() || ready && key(ui, Modifiers::NONE, Key::I)
+            {
+                self.pipette = !self.pipette;
+            }
+            if !ready || self.pipette && key(ui, Modifiers::NONE, Key::Escape) {
+                self.pipette = false;
+            }
+
+            let new = self.chosen();
+            let mine = &self.book.palette;
+            let fresh = !mine.contains(&new) && !PALETTE.contains(&new);
+            let free = enabled && fresh && mine.len() < PALETTE_LIMIT;
+            let button = ui.add_enabled(free, egui::Button::new(t().palette_add));
+            if let Some(i) = remove {
+                self.book.palette.remove(i);
+                self.write();
+            } else if button.clicked() {
+                self.book.palette.push(new);
+                self.write();
+            }
+
+            let shortcut = key(ui, Modifiers::COMMAND, Key::Z);
+            let button = ui.add_enabled(!self.undo.is_empty(), egui::Button::new(t().undo));
+            if (button.clicked() || shortcut)
+                && let Some(old) = self.undo.pop()
+            {
+                self.book.current = old;
+                self.selection_changed();
+            }
+        });
     }
 
     fn sets(&mut self, ui: &mut egui::Ui) {
@@ -432,7 +659,7 @@ impl Painter {
         let mut load = None;
         let mut touched = false;
         egui::ScrollArea::vertical()
-            .max_height(84.0)
+            .max_height(56.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 if self.book.saved.is_empty() {
@@ -498,6 +725,9 @@ impl Painter {
             ui.colored_label(ui.visuals().error_fg_color, note.text());
         }
         match live {
+            Live::Ready | Live::Shown if self.mode == Mode::React && !self.reactions => {
+                ui.weak(t().react_old)
+            }
             Live::Offline => ui.weak(t().offline),
             Live::Stock => ui.weak(t().stock),
             Live::Ready => return ui.button(t().show).clicked(),
@@ -539,6 +769,12 @@ impl Painter {
             .err()
             .map(|e| Note::Unsaved(e.to_string()));
     }
+}
+
+/// Середина клавиши в единицах прошивки, где ширина клавиши равна 10.
+fn middle(led: &Led) -> (i32, i32) {
+    let x = (led.x + led.w / 2.0) * 10.0;
+    (x.round() as i32, (led.y * 12.0).round() as i32)
 }
 
 fn color([h, s, v]: [u8; 3]) -> Color32 {
@@ -748,6 +984,116 @@ mod tests {
             Painter::new("нет".into()),
         ));
         assert_eq!(Paintings::load(&path), (want, None));
+    }
+
+    #[test]
+    fn reaction_is_set_and_shown_without_touching_colors() {
+        let mut b = Bench::new("react");
+        b.painter.set_mode(Mode::React);
+        let before = b.painter.book.current.clone();
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        // Реакция выключена: щелчок ничего не меняет.
+        b.click("W", Modifiers::NONE);
+        assert_eq!(b.painter.reaction(), Reaction::default());
+        // Кнопки видов стоят в ряд, вторая и дальше включают реакцию.
+        let row = 338.0;
+        let changed = (30..300).step_by(15).any(|x| {
+            let at = pos2(x as f32, row);
+            b.drag(Modifiers::NONE, at, at)
+        });
+        assert!(changed);
+        b.painter.book.reaction.kind = Reaction::WAVE;
+        // Полоса оттенка меняет цвет реакции, а не клавиш.
+        b.painter.book.reaction.color = [255, 0, 0];
+        b.painter.hsv = to_hsv([255, 0, 0]);
+        assert!(b.drag(Modifiers::NONE, pos2(300.0, HUE), pos2(222.0, HUE)));
+        let [red, green, _] = b.painter.reaction().color;
+        assert!(green > 200 && red < 120);
+        b.click("G", Modifiers::NONE);
+        assert!(
+            b.painter
+                .preview
+                .alive(&b.painter.book.reaction, Instant::now())
+        );
+        wait(60);
+        let g = b.painter.leds.iter().position(|l| l.label == "G").unwrap();
+        let shown = b
+            .painter
+            .preview
+            .apply(&b.painter.book.reaction, g, Instant::now(), [255; 3]);
+        assert_ne!(shown, [255; 3]);
+        assert_eq!(b.painter.book.current, before);
+        assert!(b.painter.undo.is_empty() && b.selected().is_empty());
+    }
+
+    #[test]
+    fn pipette_takes_the_exact_color_of_a_key() {
+        let mut b = Bench::new("pipette");
+        let odd = [13, 57, 201]; // полосы такой цвет округляют
+        let g = b.painter.leds.iter().position(|l| l.label == "G").unwrap();
+        b.painter.book.current[g] = odd;
+        let start = b.painter.book.current.clone();
+
+        // Кисть: щелчок пипеткой ничего не красит, следующий уже красит.
+        let press = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        b.frame(Live::Shown, Modifiers::NONE, vec![press(Key::I)]);
+        assert!(b.painter.pipette);
+        b.frame(Live::Shown, Modifiers::NONE, vec![press(Key::Escape)]);
+        assert!(!b.painter.pipette);
+        b.painter.pipette = true;
+        b.click("G", Modifiers::NONE);
+        assert_eq!((b.painter.brush, b.painter.pipette), (odd, false));
+        assert_eq!(b.painter.book.current, start);
+        assert!(b.painter.undo.is_empty());
+        b.click("W", Modifiers::NONE);
+        assert_eq!(b.color("W"), odd);
+
+        // Выделение: цвет получают выделенные клавиши, выделение остаётся.
+        b.painter.set_mode(Mode::Select);
+        b.click("A", Modifiers::NONE);
+        b.painter.pipette = true;
+        b.click("G", Modifiers::NONE);
+        assert_eq!((b.color("A"), b.selected()), (odd, vec!["A"]));
+        assert_eq!(b.painter.chosen(), odd);
+
+        // Без выделения цвет достаётся кисти.
+        b.painter.set_mode(Mode::Select);
+        b.painter.brush = [0; 3];
+        b.painter.pipette = true;
+        b.click("G", Modifiers::NONE);
+        assert!(b.painter.mode == Mode::Brush && b.painter.brush == odd);
+
+        // Реакция.
+        b.painter.set_mode(Mode::React);
+        b.painter.book.reaction.kind = Reaction::WAVE;
+        b.painter.book.reaction.random = true;
+        b.painter.pipette = true;
+        b.click("G", Modifiers::NONE);
+        let r = b.painter.reaction();
+        assert_eq!((r.color, r.random), (odd, false));
+        assert!(!b.painter.preview.alive(&r, Instant::now()));
+    }
+
+    #[test]
+    fn own_colors_are_kept_in_the_palette() {
+        let mut b = Bench::new("palette");
+        // Кнопка сохранения стоит в ряду с пипеткой, сразу под готовыми цветами.
+        let found = (460..870).step_by(20).any(|x| {
+            b.painter.brush = [13, 57, 201];
+            let at = pos2(x as f32, 368.0);
+            b.drag(Modifiers::NONE, at, at);
+            !b.painter.book.palette.is_empty()
+        });
+        assert!(found);
+        assert_eq!(b.painter.book.palette, [[13, 57, 201]]);
+        let (saved, note) = Paintings::load(&b.painter.path);
+        assert_eq!((saved.palette, note), (vec![[13, 57, 201]], None));
     }
 
     #[test]

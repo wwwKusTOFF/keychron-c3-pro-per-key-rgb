@@ -10,6 +10,12 @@ cp "$root"/firmware/keychorn/* "$map/"
 cd "$tools/qmk"
 export QMK_HOME="$tools/qmk" SKIP_GIT=yes
 qmk compile -j "${JOBS:-6}" -kb keychron/c3_pro/ansi/rgb -km keychorn -e COLOR=false
+# С 0x20000 начинается сектор своей анимации, прошивка не должна до него доставать.
+size=$(stat -c %s keychron_c3_pro_ansi_rgb_keychorn.bin)
+if [ "$size" -gt 131072 ]; then
+    echo "Прошивка слишком большая: $size байт" >&2
+    exit 1
+fi
 mkdir -p "$root/firmware/out"
 cp keychron_c3_pro_ansi_rgb_keychorn.bin "$root/firmware/out/"
 sha256sum "$root/firmware/out/keychron_c3_pro_ansi_rgb_keychorn.bin"
