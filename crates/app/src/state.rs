@@ -1,6 +1,8 @@
 //! Состояние, общее для трея, окна и рабочего потока.
 
+use crate::lang::{self, fill, t};
 use eframe::egui;
+use kb_device::Error;
 use kb_proto::{Lighting, PerKey};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -13,12 +15,35 @@ pub enum Link {
         /// Есть только на прошивке keychorn.
         per_key: Option<PerKey>,
     },
-    Lost(String),
+    Lost(Error),
+}
+
+/// Последняя копия настроек клавиатуры.
+#[derive(Clone, PartialEq)]
+pub enum Backup {
+    None,
+    Saving,
+    Done(String),
+    NoLink(Error),
+    /// Файл не записан, текст ошибки от Windows.
+    Disk(String),
+}
+
+impl Backup {
+    pub fn text(&self) -> String {
+        match self {
+            Backup::None => t().backup_none.into(),
+            Backup::Saving => t().backup_saving.into(),
+            Backup::Done(name) => fill(t().backup_done, name),
+            Backup::NoLink(e) => fill(t().backup_failed, lang::error(e)),
+            Backup::Disk(e) => fill(t().backup_failed, e),
+        }
+    }
 }
 
 pub struct State {
     pub link: Link,
-    pub backup: String,
+    pub backup: Backup,
     /// Эффект, который вернётся при включении подсветки.
     pub last_effect: u8,
     /// Есть, только пока окно открыто.
@@ -32,7 +57,7 @@ impl Shared {
     pub fn new(last_effect: u8) -> Self {
         Self(Arc::new(Mutex::new(State {
             link: Link::Searching,
-            backup: "Копия: в этом запуске не делалась".into(),
+            backup: Backup::None,
             last_effect,
             window: None,
         })))

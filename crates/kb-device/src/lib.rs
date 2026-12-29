@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 const REPLY_TIMEOUT: Duration = Duration::from_millis(500);
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     NotFound,
     Hid(String),
@@ -57,7 +57,7 @@ impl Transport for Usb {
         {
             0 => Ok(None),
             PACKET => Ok(Some(packet)),
-            _ => Err(Error::BadReply("неполный пакет")),
+            _ => Err(Error::BadReply("short packet")),
         }
     }
 }
@@ -143,7 +143,7 @@ impl<T: Transport> Keyboard<T> {
     pub fn set_colors(&mut self, first: u8, colors: &[Rgb]) -> Result<(), Error> {
         for (i, part) in colors.chunks(MAX_COLORS).enumerate() {
             let at = first as usize + i * MAX_COLORS;
-            let at = u8::try_from(at).map_err(|_| Error::BadReply("номер светодиода"))?;
+            let at = u8::try_from(at).map_err(|_| Error::BadReply("LED number"))?;
             self.exchange(kb_proto::set_colors(at, part))?;
         }
         Ok(())
@@ -182,7 +182,7 @@ impl<T: Transport> Keyboard<T> {
         let mut out = Vec::with_capacity(size);
         while out.len() < size {
             let len = (size - out.len()).min(MAX_CHUNK);
-            let offset = u16::try_from(out.len()).map_err(|_| Error::BadReply("размер буфера"))?;
+            let offset = u16::try_from(out.len()).map_err(|_| Error::BadReply("buffer size"))?;
             let data = self.ask(query(offset, len as u8))?;
             out.extend_from_slice(&data[..len]);
         }
@@ -216,7 +216,7 @@ impl<T: Transport> Keyboard<T> {
 
         let layer_count = self.ask(Query::LayerCount)?[0] as usize;
         if !(1..=32).contains(&layer_count) {
-            return Err(Error::BadReply("число слоёв"));
+            return Err(Error::BadReply("layer count"));
         }
         let keymap = self.read_buffer(layer_count * ROWS * COLS * 2, |offset, len| {
             Query::Keymap { offset, len }

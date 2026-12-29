@@ -1,12 +1,34 @@
 //! Раскраски на компьютере: текущая и сохранённые под именами.
 
 use crate::board::LEDS;
+use crate::lang::{fill, t};
 use kb_proto::Rgb;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
+
+/// Что случилось с файлом раскрасок.
+#[derive(Debug, PartialEq)]
+pub enum Note {
+    Unread(String),
+    Damaged,
+    /// Повреждён, и отложить его не удалось.
+    Stuck(String),
+    Unsaved(String),
+}
+
+impl Note {
+    pub fn text(&self) -> String {
+        match self {
+            Note::Unread(e) => fill(t().paint_unread, e),
+            Note::Damaged => t().paint_damaged.into(),
+            Note::Stuck(e) => fill(t().paint_stuck, e),
+            Note::Unsaved(e) => fill(t().paint_unsaved, e),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Paintings {
@@ -25,15 +47,12 @@ impl Default for Paintings {
 
 impl Paintings {
     /// Нечитаемый файл не затирается, а откладывается рядом с расширением `bad`.
-    pub fn load(path: &Path) -> (Self, Option<String>) {
+    pub fn load(path: &Path) -> (Self, Option<Note>) {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Default::default(),
             Err(e) => {
-                return (
-                    Self::default(),
-                    Some(format!("Раскраски не прочитаны: {e}")),
-                );
+                return (Self::default(), Some(Note::Unread(e.to_string())));
             }
         };
         let parsed = serde_json::from_slice::<Self>(&bytes).ok().filter(|p| {
@@ -44,8 +63,8 @@ impl Paintings {
             Some(p) => (p, None),
             None => {
                 let note = match fs::rename(path, path.with_extension("bad")) {
-                    Ok(()) => "Файл раскрасок повреждён, он отложен как paintings.bad".into(),
-                    Err(e) => format!("Файл раскрасок повреждён: {e}"),
+                    Ok(()) => Note::Damaged,
+                    Err(e) => Note::Stuck(e.to_string()),
                 };
                 (Self::default(), Some(note))
             }

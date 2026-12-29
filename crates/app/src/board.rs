@@ -1,5 +1,7 @@
 //! Где на Keychron C3 Pro ANSI RGB находится каждый светодиод. Размеры в ширинах клавиши.
 
+use crate::lang::Texts;
+
 pub const LEDS: usize = 99;
 /// Светодиоды 0–86 под клавишами, остальные по бокам.
 pub const KEYS: usize = 87;
@@ -15,6 +17,17 @@ pub struct Led {
     pub w: f32,
 }
 
+impl Led {
+    /// Подпись на клавише. `label` служит именем и от языка не зависит.
+    pub fn text(&self, t: &Texts) -> &'static str {
+        match self.label {
+            "Space" => t.key_space,
+            "Light" => t.key_light,
+            label => label,
+        }
+    }
+}
+
 /// Ряд: подпись и ширина. Пустая подпись означает промежуток.
 type Row = &'static [(&'static str, f32)];
 
@@ -27,7 +40,7 @@ const ROWS: [(f32, Row); 6] = [
             ("F1", 1.0), ("F2", 1.0), ("F3", 1.0), ("F4", 1.0), ("", 0.5),
             ("F5", 1.0), ("F6", 1.0), ("F7", 1.0), ("F8", 1.0), ("", 0.5),
             ("F9", 1.0), ("F10", 1.0), ("F11", 1.0), ("F12", 1.0), ("", 0.25),
-            ("PrtSc", 1.0), ("Scr", 1.0), ("Свет", 1.0),
+            ("PrtSc", 1.0), ("Scr", 1.0), ("Light", 1.0),
         ],
     ),
     (
@@ -65,7 +78,7 @@ const ROWS: [(f32, Row); 6] = [
     (
         5.25,
         &[
-            ("Ctrl", 1.25), ("Win", 1.25), ("Alt", 1.25), ("Пробел", 6.25), ("Alt", 1.25),
+            ("Ctrl", 1.25), ("Win", 1.25), ("Alt", 1.25), ("Space", 6.25), ("Alt", 1.25),
             ("Win", 1.25), ("Fn", 1.25), ("Ctrl", 1.25), ("", 0.25),
             ("←", 1.0), ("↓", 1.0), ("→", 1.0),
         ],
@@ -93,22 +106,25 @@ pub fn leds() -> Vec<Led> {
     out
 }
 
-/// Быстрое выделение: название и номера светодиодов.
-pub fn groups() -> Vec<(&'static str, Vec<usize>)> {
+/// Название на нужном языке и номера светодиодов.
+pub type Group = (fn(&Texts) -> &'static str, Vec<usize>);
+
+/// Быстрое выделение.
+pub fn groups() -> Vec<Group> {
     let leds = leds();
     let by = |test: &dyn Fn(&str) -> bool| (0..KEYS).filter(|&i| test(leds[i].label)).collect();
     let one = |s: &str, test: fn(&u8) -> bool| s.len() == 1 && s.bytes().all(|b| test(&b));
     vec![
-        ("Все", (0..LEDS).collect()),
-        ("Буквы", by(&|s| one(s, u8::is_ascii_uppercase))),
-        ("Цифры", by(&|s| one(s, u8::is_ascii_digit))),
+        (|t| t.all, (0..LEDS).collect()),
+        (|t| t.letters, by(&|s| one(s, u8::is_ascii_uppercase))),
+        (|t| t.digits, by(&|s| one(s, u8::is_ascii_digit))),
         (
-            "F1–F12",
+            |_| "F1–F12",
             by(&|s| s.len() > 1 && s.starts_with('F') && s != "Fn"),
         ),
-        ("WASD", by(&|s| ["W", "A", "S", "D"].contains(&s))),
-        ("Стрелки", by(&|s| ["↑", "←", "↓", "→"].contains(&s))),
-        ("Бока", (KEYS..LEDS).collect()),
+        (|_| "WASD", by(&|s| ["W", "A", "S", "D"].contains(&s))),
+        (|t| t.arrows, by(&|s| ["↑", "←", "↓", "→"].contains(&s))),
+        (|t| t.sides, (KEYS..LEDS).collect()),
     ]
 }
 
@@ -125,7 +141,7 @@ mod tests {
         for (i, label) in [
             (0, "Esc"), (12, "F12"), (13, "PrtSc"), (16, "`"), (29, "Backspace"), (33, "Tab"),
             (46, "\\"), (50, "Caps"), (62, "Enter"), (63, "Shift"), (74, "Shift"), (75, "↑"),
-            (76, "Ctrl"), (79, "Пробел"), (84, "←"), (86, "→"), (87, ""),
+            (76, "Ctrl"), (79, "Space"), (84, "←"), (86, "→"), (87, ""),
         ] {
             assert_eq!(leds[i].label, label, "{i}");
         }

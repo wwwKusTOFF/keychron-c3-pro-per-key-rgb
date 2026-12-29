@@ -1,6 +1,6 @@
 //! Единственный поток, который общается с клавиатурой.
 
-use crate::state::{Link, Shared};
+use crate::state::{Backup, Link, Shared};
 use kb_device::{Error, Keyboard, backup};
 use kb_proto::{Change, Rgb};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub enum Command {
 pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
     let mut api = match kb_device::usb() {
         Ok(api) => api,
-        Err(e) => return shared.set_link(Link::Lost(e.to_string())),
+        Err(e) => return shared.set_link(Link::Lost(e)),
     };
     let mut keyboard: Option<Keyboard> = None;
     let mut save_at: Option<Instant> = None;
@@ -85,7 +85,7 @@ pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
             save_at = None;
             (light_unsaved, colors_unsaved) = (false, false);
             poll_at = Instant::now() + POLL;
-            shared.set_link(Link::Lost(e.to_string()));
+            shared.set_link(Link::Lost(e));
         }
         for path in backups {
             save_copy(keyboard.as_mut(), &path, &shared);
@@ -131,14 +131,14 @@ fn save_copy(keyboard: Option<&mut Keyboard>, path: &Path, shared: &Shared) {
     let result = keyboard
         .ok_or(Error::NotFound)
         .and_then(|k| k.snapshot())
-        .map_err(|e| e.to_string())
-        .and_then(|s| backup::save(path, &s).map_err(|e| e.to_string()));
+        .map(|s| backup::save(path, &s));
     shared.lock().backup = match result {
-        Ok(()) => format!(
-            "Копия: {}",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ),
-        Err(e) => format!("Копия не сохранена: {e}"),
+        Ok(Ok(())) => {
+            let name = path.file_name().unwrap_or_default();
+            Backup::Done(name.to_string_lossy().into())
+        }
+        Ok(Err(e)) => Backup::Disk(e.to_string()),
+        Err(e) => Backup::NoLink(e),
     };
 }
 

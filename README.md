@@ -1,7 +1,8 @@
 # Keychorn
 
 **English:** a small Windows tray app and QMK firmware for the **Keychron C3 Pro ANSI RGB** (wired, `3434:0433`)
-that let you give every key its own colour. The interface and docs are in Russian. Unofficial, not affiliated with Keychron.
+that let you give every key its own colour. The app speaks English, Spanish, Polish, Ukrainian and Russian;
+the docs are in Russian. Unofficial, not affiliated with Keychron.
 
 Программа в трее Windows и прошивка для **Keychron C3 Pro ANSI RGB**. Можно назначить свой цвет каждой клавише.
 Без браузера и без установки. Проект неофициальный и не связан с Keychron.
@@ -18,6 +19,8 @@ that let you give every key its own colour. The interface and docs are in Russia
 
 - Клавиши выделяются щелчком, рамкой, областью через Shift или по одной через Ctrl.
 - Раскраски сохраняются под именами на компьютере, текущая хранится и в самой клавиатуре.
+- Языки: английский, испанский, польский, украинский, русский. Сначала берётся язык Windows, сменить его можно
+  в окне или в меню трея.
 - Переназначения клавиш в программе пока нет. Для этого можно использовать VIA.
 
 ## Только для этой модели

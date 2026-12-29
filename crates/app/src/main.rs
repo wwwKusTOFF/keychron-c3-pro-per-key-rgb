@@ -2,6 +2,7 @@
 
 mod autostart;
 mod board;
+mod lang;
 mod painter;
 mod paintings;
 mod state;
@@ -10,7 +11,8 @@ mod worker;
 
 use eframe::egui::{UserAttentionType, ViewportCommand};
 use kb_proto::{Change, EFFECTS};
-use state::{Link, Shared};
+use lang::{Lang, fill, t};
+use state::{Backup, Link, Shared};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
@@ -27,6 +29,7 @@ use worker::Command;
 const BRIGHTNESS: [(&str, u8); 4] = [("25%", 64), ("50%", 128), ("75%", 191), ("100%", 255)];
 
 fn main() {
+    lang::set(Lang::system());
     // Программа работает в одном экземпляре. Повторный запуск просит первый открыть окно.
     let name = wide("Local\\keychorn-show-window");
     let (show, already_running) = unsafe {
@@ -48,7 +51,7 @@ fn error(text: &str) {
 }
 
 fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
-    let home = std::env::var_os("USERPROFILE").ok_or("не найдена папка пользователя")?;
+    let home = std::env::var_os("USERPROFILE").ok_or(t().no_home)?;
     let home = PathBuf::from(home).join(".keychorn");
     let backups = home.join("backups");
     std::fs::create_dir_all(&backups)?;
@@ -59,10 +62,17 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
         .filter(|id| (1..=EFFECTS.len() as u8).contains(id))
         .unwrap_or(1);
 
-    let status = MenuItem::new("Поиск клавиатуры…", false, None);
-    let open = MenuItem::new("Настроить подсветку…", true, None);
-    let power = CheckMenuItem::new("Подсветка включена", false, false, None);
-    let effects = Submenu::new("Эффект", false);
+    let language_file = home.join("language.txt");
+    let chosen = std::fs::read_to_string(&language_file).ok();
+    if let Some(lang) = chosen.and_then(|s| Lang::from_code(s.trim())) {
+        lang::set(lang);
+    }
+
+    // Подписи, кроме языков и процентов, ставит `relabel`.
+    let status = MenuItem::new(t().searching, false, None);
+    let open = MenuItem::new("", true, None);
+    let power = CheckMenuItem::new("", false, false, None);
+    let effects = Submenu::new("", false);
     let effect_items: Vec<_> = EFFECTS[1..]
         .iter()
         .map(|name| CheckMenuItem::new(name, true, false, None))
@@ -70,21 +80,21 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
     for item in &effect_items {
         effects.append(item)?;
     }
-    let brightness = Submenu::new("Яркость", false);
+    let brightness = Submenu::new("", false);
     let brightness_items = BRIGHTNESS.map(|(name, _)| CheckMenuItem::new(name, true, false, None));
     for item in &brightness_items {
         brightness.append(item)?;
     }
-    let save = MenuItem::new("Сохранить копию настроек", false, None);
-    let folder = MenuItem::new("Открыть папку с копиями", true, None);
+    let save = MenuItem::new("", false, None);
+    let folder = MenuItem::new("", true, None);
     let last_backup = MenuItem::new("", false, None);
-    let startup = CheckMenuItem::new(
-        "Запускать вместе с Windows",
-        true,
-        autostart::enabled(),
-        None,
-    );
-    let quit = MenuItem::new("Выход", true, None);
+    let startup = CheckMenuItem::new("", true, autostart::enabled(), None);
+    let languages = Submenu::new("", true);
+    let language_items = lang::ALL.map(|l| CheckMenuItem::new(l.name(), true, false, None));
+    for item in &language_items {
+        languages.append(item)?;
+    }
+    let quit = MenuItem::new("", true, None);
     let menu = Menu::with_items(&[
         &status,
         &open,
@@ -98,14 +108,35 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
         &last_backup,
         &PredefinedMenuItem::separator(),
         &startup,
+        &languages,
         &quit,
     ])?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("Keychorn: поиск клавиатуры")
+        .with_tooltip(t().tip_searching)
         .with_icon(icon(false)?)
         .build()?;
+
+    let relabel = || {
+        let t = t();
+        open.set_text(t.open);
+        power.set_text(t.power);
+        effects.set_text(t.effect);
+        for (item, name) in effect_items.iter().zip(&t.effects[1..]) {
+            item.set_text(name);
+        }
+        brightness.set_text(t.brightness);
+        save.set_text(t.save_backup);
+        folder.set_text(t.open_backups);
+        startup.set_text(t.startup);
+        // Второе слово помогает найти пункт тому, кто не знает текущего языка.
+        languages.set_text(match lang::current() {
+            Lang::En => t.language.to_string(),
+            _ => format!("{} / Language", t.language),
+        });
+        quit.set_text(t.quit);
+    };
 
     let shared = Shared::new(last_effect);
     let (commands, command_rx) = mpsc::channel();
@@ -120,7 +151,7 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::spawn(move || {
             while window_rx.recv().is_ok() {
                 if let Err(e) = window::show(&shared, &commands, &paintings) {
-                    error(&format!("Не удалось открыть окно: {e}"));
+                    error(&fill(t().window_failed, e));
                 }
                 while window_rx.try_recv().is_ok() {} // лишние щелчки за время работы окна
             }
@@ -149,7 +180,9 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
         return Err(std::io::Error::last_os_error().into());
     }
     let mut shown_link = None;
-    let mut shown_backup = String::new();
+    let mut shown_backup = None;
+    let mut shown_language = None;
+    let mut saved_language = lang::current();
     let mut shown_connected = None;
     loop {
         unsafe {
@@ -188,7 +221,7 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
                 };
                 commands.send(Command::Set(Change::Effect(if is_on { 0 } else { last })))?;
             } else if id == *save.id() {
-                shared.lock().backup = "Копия: сохраняется…".into();
+                shared.lock().backup = Backup::Saving;
                 commands.send(Command::Backup(backups.join(backup_name())))?;
             } else if id == *folder.id() {
                 std::process::Command::new("explorer")
@@ -196,9 +229,16 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
                     .spawn()?;
             } else if id == *startup.id() {
                 if let Err(e) = autostart::set(!autostart::enabled()) {
-                    error(&format!("Не удалось изменить автозапуск: {e}"));
+                    error(&fill(t().startup_failed, e));
                 }
                 startup.set_checked(autostart::enabled());
+            } else if let Some(i) = language_items.iter().position(|item| id == *item.id()) {
+                lang::set(lang::ALL[i]);
+                shown_language = None; // и здесь галочку уже переключила Windows
+                let window = shared.lock().window.clone();
+                if let Some(ctx) = window {
+                    ctx.request_repaint();
+                }
             } else if let Some(i) = effect_items.iter().position(|item| id == *item.id()) {
                 commands.send(Command::Set(Change::Effect(i as u8 + 1)))?;
             } else if let Some(i) = brightness_items.iter().position(|item| id == *item.id()) {
@@ -209,13 +249,28 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
             break;
         }
 
+        // Язык могли сменить и здесь, и в окне.
+        let language = lang::current();
+        if shown_language != Some(language) {
+            shown_language = Some(language);
+            relabel();
+            for (item, l) in language_items.iter().zip(lang::ALL) {
+                item.set_checked(l == language);
+            }
+            (shown_link, shown_backup, shown_connected) = (None, None, None);
+        }
+        if saved_language != language {
+            saved_language = language;
+            let _ = std::fs::write(&language_file, language.code());
+        }
+
         let (link, backup) = {
             let state = shared.lock();
             (state.link.clone(), state.backup.clone())
         };
-        if shown_backup != backup {
-            last_backup.set_text(&backup);
-            shown_backup = backup;
+        if shown_backup.as_ref() != Some(&backup) {
+            last_backup.set_text(backup.text());
+            shown_backup = Some(backup);
         }
         if shown_link.as_ref() == Some(&link) {
             continue;
@@ -224,15 +279,15 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
             Link::Connected {
                 protocol, lighting, ..
             } => {
-                status.set_text(format!("Keychron C3 Pro подключена (VIA {protocol})"));
+                status.set_text(fill(t().connected, protocol));
                 Some(*lighting)
             }
             Link::Searching => {
-                status.set_text("Поиск клавиатуры…");
+                status.set_text(t().searching);
                 None
             }
             Link::Lost(reason) => {
-                status.set_text(format!("Нет связи: {reason}"));
+                status.set_text(fill(t().no_link, lang::error(reason)));
                 None
             }
         };
@@ -253,9 +308,9 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
             save.set_enabled(connected);
             tray.set_icon(Some(icon(connected)?))?;
             tray.set_tooltip(Some(if connected {
-                "Keychorn: клавиатура подключена"
+                t().tip_connected
             } else {
-                "Keychorn: нет связи с клавиатурой"
+                t().tip_no_link
             }))?;
         }
     }

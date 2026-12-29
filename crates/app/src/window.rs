@@ -1,10 +1,11 @@
 //! Окно подсветки. Создаётся по требованию и полностью закрывается.
 
+use crate::lang::{self, fill, t};
 use crate::painter::{Live, Painter};
 use crate::state::{Link, Shared};
 use crate::worker::Command;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2, ecolor::Hsva};
-use kb_proto::{Change, EFFECTS, Lighting, PerKey};
+use kb_proto::{Change, Lighting, PerKey};
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -13,16 +14,17 @@ use winit::platform::windows::EventLoopBuilderExtWindows;
 /// Столько после правки не берём значения с клавиатуры, чтобы ползунок не дёргался.
 const HOLD: Duration = Duration::from_millis(600);
 
-const PRESETS: [(&str, u8, u8); 9] = [
-    ("Красный", 0, 255),
-    ("Оранжевый", 18, 255),
-    ("Жёлтый", 40, 255),
-    ("Зелёный", 85, 255),
-    ("Голубой", 128, 255),
-    ("Синий", 170, 255),
-    ("Фиолетовый", 195, 255),
-    ("Розовый", 230, 255),
-    ("Белый", 0, 0),
+/// Номер названия в `Texts::colors`, оттенок и насыщенность.
+const PRESETS: [(usize, u8, u8); 9] = [
+    (0, 0, 255),
+    (1, 18, 255),
+    (2, 40, 255),
+    (4, 85, 255),
+    (6, 128, 255),
+    (7, 170, 255),
+    (8, 195, 255),
+    (9, 230, 255),
+    (10, 0, 0),
 ];
 
 const LIGHT_SIZE: Vec2 = Vec2::new(460.0, 690.0);
@@ -38,7 +40,7 @@ enum Tab {
 pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Keychorn: подсветка")
+            .with_title(t().title)
             .with_inner_size(LIGHT_SIZE)
             .with_resizable(false)
             .with_maximize_button(false)
@@ -63,6 +65,7 @@ pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> ef
             Ok(Box::new(Window {
                 shared: state,
                 commands: sender,
+                title: lang::current(),
                 light: None,
                 edited: None,
                 tab: Tab::Light,
@@ -77,6 +80,8 @@ pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> ef
 struct Window {
     shared: Shared,
     commands: Sender<Command>,
+    /// Язык, на котором сейчас написан заголовок окна.
+    title: lang::Lang,
     light: Option<Lighting>,
     edited: Option<Instant>,
     tab: Tab,
@@ -91,6 +96,11 @@ impl eframe::App for Window {
 
 impl Window {
     fn draw(&mut self, ui: &mut egui::Ui) {
+        if self.title != lang::current() {
+            self.title = lang::current();
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(t().title.into()));
+        }
         let (link, last_effect) = {
             let state = self.shared.lock();
             (state.link.clone(), state.last_effect)
@@ -112,13 +122,32 @@ impl Window {
                         let light = self.shown_light(lighting);
                         self.controls(ui, light, per_key);
                     }
-                    Link::Searching => message(ui, "Поиск клавиатуры…"),
+                    Link::Searching => message(ui, t().searching),
                     Link::Lost(e) => {
                         self.edited = None;
-                        message(ui, &format!("Нет связи: {e}"));
+                        message(ui, &fill(t().no_link, lang::error(&e)));
                     }
                 }
             });
+    }
+}
+
+/// Список языков. Файл с выбором пишет главный поток.
+fn language(ui: &mut egui::Ui) {
+    let old = lang::current();
+    let list = egui::ComboBox::from_id_salt("language")
+        .selected_text(old.code().to_uppercase())
+        .width(52.0)
+        .show_ui(ui, |ui| {
+            for lang in lang::ALL {
+                if ui.selectable_label(lang == old, lang.name()).clicked() {
+                    lang::set(lang);
+                }
+            }
+        });
+    list.response.on_hover_text(t().language);
+    if lang::current() != old {
+        ui.ctx().request_repaint();
     }
 }
 
@@ -130,8 +159,8 @@ impl Window {
     fn header(&mut self, ui: &mut egui::Ui, link: &Link, last_effect: u8) {
         ui.horizontal(|ui| {
             for (tab, name, size) in [
-                (Tab::Light, "Подсветка", LIGHT_SIZE),
-                (Tab::Paint, "Цвет клавиш", PAINT_SIZE),
+                (Tab::Light, t().tab_light, LIGHT_SIZE),
+                (Tab::Paint, t().tab_paint, PAINT_SIZE),
             ] {
                 let text = RichText::new(name).size(18.0);
                 if ui.selectable_label(self.tab == tab, text).clicked() && self.tab != tab {
@@ -140,13 +169,14 @@ impl Window {
                         .send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
                 }
             }
-            let Link::Connected { lighting, .. } = link else {
-                return;
-            };
-            let mut light = self.shown_light(*lighting);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                language(ui);
+                let Link::Connected { lighting, .. } = link else {
+                    return;
+                };
+                let mut light = self.shown_light(*lighting);
                 let mut on = light.effect != 0;
-                if ui.checkbox(&mut on, "Включена").changed() {
+                if ui.checkbox(&mut on, t().on).changed() {
                     light.effect = if on { last_effect } else { 0 };
                     self.send(ui, light, vec![Change::Effect(light.effect)]);
                 }
@@ -210,10 +240,10 @@ impl Window {
     fn controls(&mut self, ui: &mut egui::Ui, mut light: Lighting, per_key: Option<PerKey>) {
         let mut changes = Vec::new();
 
-        ui.strong("Эффект");
+        ui.strong(t().effect);
         egui::Grid::new("effects").num_columns(2).show(ui, |ui| {
-            let own = per_key.map(|p| (p.effect as usize, "Свои цвета"));
-            let stock = EFFECTS.iter().copied().enumerate().skip(1);
+            let own = per_key.map(|p| (p.effect as usize, t().own_colors));
+            let stock = t().effects.into_iter().enumerate().skip(1);
             for (i, name) in stock.chain(own) {
                 let button = egui::Button::selectable(light.effect == i as u8, name);
                 if ui.add_sized([206.0, 22.0], button).clicked() {
@@ -230,7 +260,7 @@ impl Window {
         });
         ui.separator();
 
-        ui.strong("Цвет");
+        ui.strong(t().color);
         ui.horizontal(|ui| {
             for (name, hue, saturation) in PRESETS {
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
@@ -247,34 +277,32 @@ impl Window {
                     border,
                     egui::StrokeKind::Inside,
                 );
-                if response.on_hover_text(name).clicked() {
+                if response.on_hover_text(t().colors[name]).clicked() {
                     (light.hue, light.saturation) = (hue, saturation);
                     changes.push(Change::Color { hue, saturation });
                 }
             }
         });
         let saturation = light.saturation;
-        let hue_moved = gradient(ui, "Оттенок", &mut light.hue, |t| {
+        let hue_moved = gradient(ui, t().hue, &mut light.hue, |t| {
             color(t, saturation.max(90))
         });
         let hue = light.hue;
         let saturation_moved =
-            gradient(ui, "Насыщенность", &mut light.saturation, |t| {
-                color(hue, t)
-            });
+            gradient(ui, t().saturation, &mut light.saturation, |t| color(hue, t));
         if hue_moved || saturation_moved {
             changes.push(Change::Color {
                 hue: light.hue,
                 saturation: light.saturation,
             });
         }
-        ui.weak("Радужные эффекты сами выбирают оттенок.");
+        ui.weak(t().rainbow_hint);
         ui.separator();
 
-        if percent(ui, "Яркость", &mut light.brightness) {
+        if percent(ui, t().brightness, &mut light.brightness) {
             changes.push(Change::Brightness(light.brightness));
         }
-        if percent(ui, "Скорость", &mut light.speed) {
+        if percent(ui, t().speed, &mut light.speed) {
             changes.push(Change::Speed(light.speed));
         }
 
@@ -383,6 +411,7 @@ mod tests {
         let mut window = Window {
             shared,
             commands,
+            title: lang::current(),
             light: None,
             edited: None,
             tab: Tab::Light,
@@ -429,7 +458,7 @@ mod tests {
 
     #[test]
     fn clicks_send_changes() {
-        let checkbox = pos2(400.0, 27.0);
+        let checkbox = pos2(365.0, 27.0);
         assert_eq!(click(14, checkbox), [Change::Effect(0)]);
         assert_eq!(click(0, checkbox), [Change::Effect(7)]);
         assert_eq!(click(14, pos2(120.0, 93.0)), [Change::Effect(1)]);
@@ -442,6 +471,45 @@ mod tests {
             }]
         );
         assert_eq!(click(14, pos2(230.0, 65.0)), []);
+    }
+
+    /// Остальные тесты от языка не зависят, поэтому общую настройку менять можно.
+    #[test]
+    fn language_list_offers_every_language() {
+        let ctx = egui::Context::default();
+        let click = |at: Pos2| {
+            let button = |pressed| Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            for event in [Event::PointerMoved(at), button(true), button(false)] {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, LIGHT_SIZE)),
+                    events: vec![event],
+                    ..Default::default()
+                };
+                let draw = |ui: &mut egui::Ui| {
+                    let line = egui::Layout::right_to_left(egui::Align::Min);
+                    ui.with_layout(line, language);
+                };
+                ctx.run_ui(input, draw).textures_delta.clear();
+            }
+        };
+        let list = pos2(435.0, 10.0);
+        click(list); // первый кадр только узнаёт размеры
+        let mut picked = vec![];
+        for y in (24..180).step_by(6) {
+            click(pos2(5.0, 600.0)); // закрыть список, если он открыт
+            click(list);
+            click(pos2(430.0, y as f32));
+            if !picked.contains(&lang::current()) {
+                picked.push(lang::current());
+            }
+        }
+        lang::set(lang::Lang::En);
+        assert_eq!(picked.len(), lang::ALL.len(), "{picked:?}");
     }
 
     #[test]

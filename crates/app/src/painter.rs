@@ -1,7 +1,8 @@
 //! Вкладка «Цвет клавиш»: нарисованная клавиатура, выделение и выбор цвета.
 
-use crate::board::{self, LEDS, Led};
-use crate::paintings::Paintings;
+use crate::board::{self, Group, LEDS, Led};
+use crate::lang::{fill, t};
+use crate::paintings::{Note, Paintings};
 use crate::window::gradient;
 use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Vec2,
@@ -15,19 +16,20 @@ const UNIT: f32 = 44.0;
 const SAVE_DELAY: Duration = Duration::from_secs(1);
 const UNDO_LIMIT: usize = 100;
 
-const PALETTE: [(&str, Rgb); 12] = [
-    ("Красный", [255, 0, 0]),
-    ("Оранжевый", [255, 80, 0]),
-    ("Жёлтый", [255, 200, 0]),
-    ("Салатовый", [128, 255, 0]),
-    ("Зелёный", [0, 255, 0]),
-    ("Бирюзовый", [0, 255, 140]),
-    ("Голубой", [0, 200, 255]),
-    ("Синий", [0, 0, 255]),
-    ("Фиолетовый", [140, 0, 255]),
-    ("Розовый", [255, 0, 140]),
-    ("Белый", [255, 255, 255]),
-    ("Погасить", [0, 0, 0]),
+/// Названия лежат в `Texts::colors` в том же порядке.
+const PALETTE: [Rgb; 12] = [
+    [255, 0, 0],
+    [255, 80, 0],
+    [255, 200, 0],
+    [128, 255, 0],
+    [0, 255, 0],
+    [0, 255, 140],
+    [0, 200, 255],
+    [0, 0, 255],
+    [140, 0, 255],
+    [255, 0, 140],
+    [255, 255, 255],
+    [0, 0, 0],
 ];
 
 /// Что сейчас с клавиатурой.
@@ -51,7 +53,7 @@ pub struct Painter {
     path: PathBuf,
     book: Paintings,
     leds: Vec<Led>,
-    groups: Vec<(&'static str, Vec<usize>)>,
+    groups: Vec<Group>,
     selected: Vec<bool>,
     /// Что было выделено до начала рамки, если она рисуется с Ctrl.
     kept: Vec<bool>,
@@ -65,7 +67,7 @@ pub struct Painter {
     save_at: Option<Instant>,
     name: String,
     delete: Option<String>,
-    note: Option<String>,
+    note: Option<Note>,
 }
 
 impl Painter {
@@ -99,14 +101,14 @@ impl Painter {
 
         self.board(ui);
         ui.horizontal(|ui| {
-            ui.label("Выделить:");
+            ui.label(t().select);
             let mut wanted = None;
             for (name, group) in &self.groups {
-                if ui.button(*name).clicked() {
+                if ui.button(name(t())).clicked() {
                     wanted = Some(group.clone());
                 }
             }
-            if ui.button("Ничего").clicked() {
+            if ui.button(t().nothing).clicked() {
                 wanted = Some(Vec::new());
             }
             if let Some(group) = wanted {
@@ -117,7 +119,7 @@ impl Painter {
                 group.iter().for_each(|&i| self.selected[i] = true);
                 self.selection_changed();
             }
-            ui.weak("Shift или рамка: область. Ctrl: добавить.");
+            ui.weak(t().select_hint);
         });
         ui.separator();
 
@@ -226,7 +228,7 @@ impl Painter {
                 painter.arrow(rect.center() - way * 7.0, way * 14.0, Stroke::new(1.5, ink));
             } else {
                 let (at, font) = (rect.center(), FontId::proportional(12.0));
-                painter.text(at, Align2::CENTER_CENTER, led.label, font, ink);
+                painter.text(at, Align2::CENTER_CENTER, led.text(t()), font, ink);
             }
             if self.selected[i] {
                 // Две линии: рамка видна на любом цвете.
@@ -259,18 +261,16 @@ impl Painter {
     fn picker(&mut self, ui: &mut egui::Ui) {
         let count = self.selected.iter().filter(|s| **s).count();
         ui.strong(match count {
-            0 => "Сначала выделите клавиши".to_string(),
-            n => format!("Цвет выделенных: {n}"),
+            0 => t().select_first.to_string(),
+            n => fill(t().selected_color, n),
         });
         ui.add_enabled_ui(count > 0, |ui| {
             let [h, s, v] = self.hsv;
             let [hue, saturation, value] = &mut self.hsv;
             let moved = [
-                gradient(ui, "Оттенок", hue, |t| color([t, s.max(90), 255])),
-                gradient(ui, "Насыщенность", saturation, |t| {
-                    color([h, t, v.max(90)])
-                }),
-                gradient(ui, "Яркость", value, |t| color([h, s, t])),
+                gradient(ui, t().hue, hue, |t| color([t, s.max(90), 255])),
+                gradient(ui, t().saturation, saturation, |t| color([h, t, v.max(90)])),
+                gradient(ui, t().brightness, value, |t| color([h, s, t])),
             ];
             let (rect, _) = ui.allocate_exact_size(Vec2::new(418.0, 36.0), Sense::hover());
             let edge = Stroke::new(1.0, ui.visuals().weak_text_color());
@@ -298,10 +298,10 @@ impl Painter {
     }
 
     fn palette(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Готовые цвета");
+        ui.strong(t().palette);
         let enabled = self.selected.contains(&true);
         ui.horizontal(|ui| {
-            for (name, [r, g, b]) in PALETTE {
+            for (name, [r, g, b]) in t().colors.into_iter().zip(PALETTE) {
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
                 let edge = match response.hovered() && enabled {
                     true => Stroke::new(2.0, ui.visuals().strong_text_color()),
@@ -318,10 +318,7 @@ impl Painter {
         });
         let typing = ui.ctx().memory(|m| m.focused().is_some());
         let shortcut = !typing && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z));
-        let button = ui.add_enabled(
-            !self.undo.is_empty(),
-            egui::Button::new("Отменить (Ctrl+Z)"),
-        );
+        let button = ui.add_enabled(!self.undo.is_empty(), egui::Button::new(t().undo));
         if (button.clicked() || shortcut)
             && let Some(old) = self.undo.pop()
         {
@@ -331,7 +328,7 @@ impl Painter {
     }
 
     fn sets(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Мои раскраски");
+        ui.strong(t().paintings);
         let mut load = None;
         let mut touched = false;
         egui::ScrollArea::vertical()
@@ -339,7 +336,7 @@ impl Painter {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 if self.book.saved.is_empty() {
-                    ui.weak("Пока нет. Раскрасьте клавиши и сохраните под именем.");
+                    ui.weak(t().no_paintings);
                 }
                 let mut remove = None;
                 for (name, colors) in &self.book.saved {
@@ -349,13 +346,13 @@ impl Painter {
                             load = Some(colors.clone());
                         }
                         if self.delete.as_ref() == Some(name) {
-                            if ui.button("Удалить насовсем").clicked() {
+                            if ui.button(t().delete_forever).clicked() {
                                 remove = Some(name.clone());
                             }
-                            if ui.button("Оставить").clicked() {
+                            if ui.button(t().keep).clicked() {
                                 self.delete = None;
                             }
-                        } else if ui.small_button("Удалить").clicked() {
+                        } else if ui.small_button(t().delete).clicked() {
                             self.delete = Some(name.clone());
                         }
                     });
@@ -373,14 +370,14 @@ impl Painter {
         }
         ui.horizontal(|ui| {
             let field = egui::TextEdit::singleline(&mut self.name)
-                .hint_text("Название")
+                .hint_text(t().name)
                 .char_limit(40)
                 .desired_width(200.0);
             ui.add(field);
             let name = self.name.trim().to_string();
             let text = match self.book.saved.contains_key(&name) {
-                true => "Перезаписать",
-                false => "Сохранить",
+                true => t().overwrite,
+                false => t().save,
             };
             if ui
                 .add_enabled(!name.is_empty(), egui::Button::new(text))
@@ -398,16 +395,13 @@ impl Painter {
 
     fn status(&self, ui: &mut egui::Ui, live: Live) -> bool {
         if let Some(note) = &self.note {
-            ui.colored_label(ui.visuals().error_fg_color, note);
+            ui.colored_label(ui.visuals().error_fg_color, note.text());
         }
         match live {
-            Live::Offline => ui.weak("Клавиатура не подключена. Раскраска хранится на компьютере."),
-            Live::Stock => ui.weak(
-                "На заводской прошивке свои цвета не покажутся.\n\
-                 Раскраску можно подготовить заранее, она хранится на компьютере.",
-            ),
-            Live::Ready => return ui.button("Показать на клавиатуре").clicked(),
-            Live::Shown => ui.weak("Цвета сразу видны на клавиатуре."),
+            Live::Offline => ui.weak(t().offline),
+            Live::Stock => ui.weak(t().stock),
+            Live::Ready => return ui.button(t().show).clicked(),
+            Live::Shown => ui.weak(t().shown),
         };
         false
     }
@@ -443,7 +437,7 @@ impl Painter {
             .book
             .save(&self.path)
             .err()
-            .map(|e| format!("Раскраска не сохранена: {e}"));
+            .map(|e| Note::Unsaved(e.to_string()));
     }
 }
 
