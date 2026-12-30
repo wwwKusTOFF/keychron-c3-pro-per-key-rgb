@@ -1,6 +1,6 @@
 # Keychorn
 
-[English](README.md) · [Сайт проекта](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/ru/)
+[English](README.md) · [Сайт проекта](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/ru/)
 
 Программа в трее Windows и прошивка для **Keychron C3 Pro ANSI RGB**. Можно назначить свой цвет каждой клавише.
 Без браузера и без установки. Проект неофициальный и не связан с Keychron.
@@ -42,7 +42,7 @@
 ## Запуск
 
 Скачайте `keychorn.exe` из раздела
-[Releases](https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb/releases) и запустите.
+[Releases](https://github.com/wwwKusTOFF/keychron-c3-pro-per-key-rgb/releases) и запустите.
 Устанавливать ничего не нужно. Проверено на 64-битной Windows 10. Цифровой подписи у файла нет, поэтому Windows
 может показать предупреждение. Контрольная сумма указана в описании выпуска.
 

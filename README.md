@@ -1,7 +1,7 @@
 # Keychorn
 
-[Русский](README.ru.md) · Website: [English](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/), [Українська](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/uk/), [Español](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/es/), [Polski](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/pl/),
-[Русский](https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/ru/)
+[Русский](README.ru.md) · Website: [English](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/), [Українська](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/uk/), [Español](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/es/), [Polski](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/pl/),
+[Русский](https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/ru/)
 
 A small Windows tray app and QMK firmware for the **Keychron C3 Pro ANSI RGB** that let you give every key its own
 colour. No browser, no installation. Unofficial, not affiliated with Keychron.
@@ -43,7 +43,7 @@ Manager: the keyboard must show `VID_3434&PID_0433`.
 ## Running it
 
 Download `keychorn.exe` from
-[Releases](https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb/releases) and run it.
+[Releases](https://github.com/wwwKusTOFF/keychron-c3-pro-per-key-rgb/releases) and run it.
 Nothing needs to be installed. Tested on 64-bit Windows 10. The file is not digitally signed, so Windows may show
 a warning. The checksum is in the release description.
 

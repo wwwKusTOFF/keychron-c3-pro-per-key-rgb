@@ -3,8 +3,8 @@ import json
 from html import escape as h
 from pathlib import Path
 
-BASE = "https://kiryacherkasov90-netizen.github.io/keychron-c3-pro-per-key-rgb/"
-REPO = "https://github.com/kiryacherkasov90-netizen/keychron-c3-pro-per-key-rgb"
+BASE = "https://wwwkustoff.github.io/keychron-c3-pro-per-key-rgb/"
+REPO = "https://github.com/wwwKusTOFF/keychron-c3-pro-per-key-rgb"
 EXE = REPO + "/releases/latest/download/keychorn.exe"
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 
