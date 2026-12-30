@@ -184,6 +184,7 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
     let mut shown_link = None;
     let mut shown_backup = None;
     let mut shown_language = None;
+    let mut shown_startup = None;
     let mut saved_language = lang::current();
     let mut shown_connected = None;
     loop {
@@ -233,7 +234,11 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
                 if let Err(e) = autostart::set(!autostart::enabled()) {
                     error(&fill(t().startup_failed, e));
                 }
-                startup.set_checked(autostart::enabled());
+                shown_startup = None; // галочку уже переключила Windows
+                let window = shared.lock().window.clone();
+                if let Some(ctx) = window {
+                    ctx.request_repaint();
+                }
             } else if let Some(i) = language_items.iter().position(|item| id == *item.id()) {
                 lang::set(lang::ALL[i]);
                 shown_language = None; // и здесь галочку уже переключила Windows
@@ -251,7 +256,12 @@ fn run(show_event: HANDLE) -> Result<(), Box<dyn std::error::Error>> {
             break;
         }
 
-        // Язык могли сменить и здесь, и в окне.
+        // Автозапуск и язык могли сменить и здесь, и в окне.
+        let starts = autostart::enabled();
+        if shown_startup != Some(starts) {
+            shown_startup = Some(starts);
+            startup.set_checked(starts);
+        }
         let language = lang::current();
         if shown_language != Some(language) {
             shown_language = Some(language);

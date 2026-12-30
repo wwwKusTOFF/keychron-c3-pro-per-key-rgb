@@ -1,5 +1,6 @@
 //! Окно подсветки. Создаётся по требованию и полностью закрывается.
 
+use crate::autostart;
 use crate::board;
 use crate::fit::Fit;
 use crate::lang::{self, fill, t};
@@ -30,7 +31,7 @@ const PRESETS: [(usize, u8, u8); 9] = [
 ];
 
 // Под эти размеры расставлено содержимое, окно может быть любым.
-const LIGHT_SIZE: Vec2 = Vec2::new(460.0, 690.0);
+const LIGHT_SIZE: Vec2 = Vec2::new(460.0, 725.0);
 const PAINT_SIZE: Vec2 = Vec2::new(880.0, 690.0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -145,6 +146,9 @@ impl Window {
                 if self.tab == Tab::Paint {
                     return self.paint(ui, &link);
                 }
+                // Внизу и без клавиатуры: от неё автозапуск не зависит.
+                let bottom = egui::Layout::bottom_up(egui::Align::Min);
+                startup(&mut ui.new_child(egui::UiBuilder::new().max_rect(place).layout(bottom)));
                 match link {
                     Link::Connected {
                         lighting, per_key, ..
@@ -178,6 +182,16 @@ fn language(ui: &mut egui::Ui) {
     list.response.on_hover_text(t().language);
     if lang::current() != old {
         ui.ctx().request_repaint();
+    }
+}
+
+/// Состояние каждый раз берётся из реестра: его меняют и в меню трея.
+fn startup(ui: &mut egui::Ui) {
+    let mut on = autostart::enabled();
+    if ui.checkbox(&mut on, t().startup).changed()
+        && let Err(e) = autostart::set(on)
+    {
+        crate::error(&fill(t().startup_failed, e));
     }
 }
 

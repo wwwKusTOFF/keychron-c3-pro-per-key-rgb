@@ -32,6 +32,7 @@ colour. No browser, no installation. Unofficial, not affiliated with Keychron.
 - The window fits itself to your screen and can be resized with the mouse; everything in it scales along.
 - Languages: English, Spanish, Polish, Ukrainian, Russian. The app starts in your Windows language; you can change it
   in the window or in the tray menu.
+- It can start with Windows: tick the box in the window or in the tray menu.
 - The app cannot remap keys yet. You can use VIA for that.
 
 ## This model only
