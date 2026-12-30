@@ -2,6 +2,7 @@
 
 mod autostart;
 mod board;
+mod fit;
 mod lang;
 mod painter;
 mod paintings;

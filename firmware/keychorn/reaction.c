@@ -15,9 +15,16 @@ typedef struct {
 } hit_t;
 
 reaction_t reaction;
+uint8_t    heat_colors[HEAT_COLORS][3];
 
 static hit_t   hits[HITS];
 static uint8_t next, presses;
+
+// Те же цвета стоят в crates/kb-proto/src/lib.rs.
+void heat_colors_reset(void) {
+    static const uint8_t start[HEAT_COLORS][3] = {{0, 0, 40}, {70, 0, 130}, {170, 0, 50}, {255, 15, 0}, {255, 130, 25}};
+    memcpy(heat_colors, start, sizeof(heat_colors));
+}
 
 bool reaction_valid(const uint8_t *raw) {
     return raw[0] < REACTION_KINDS && raw[1] <= 1;
@@ -145,21 +152,23 @@ static void heat_update(uint32_t now) {
     if (link_count == 0) {
         heat_link();
     }
-    if (now - heat_time > 1000) { // включили только что или подсветка не работала
+    // Нажатие посреди кадра приходит позже времени, с которым кадр рисуется, поэтому
+    // небольшая разница назад обычна и не повод забывать нагрев.
+    int32_t passed = (int32_t)(now - heat_time);
+    if (passed > 1000 || passed < -1000) { // включили только что или подсветка не работала
         memset(heat, 0, sizeof(heat));
         memset(fuel, 0, sizeof(fuel));
         heat_time = now;
     }
-    for (; now - heat_time >= HEAT_TICK; heat_time += HEAT_TICK) {
+    for (; (int32_t)(now - heat_time) >= HEAT_TICK; heat_time += HEAT_TICK) {
         heat_tick();
     }
 }
 
 void reaction_heat_color(uint16_t value, uint8_t rgb[3]) {
-    static const uint8_t ramp[5][3] = {{0, 0, 40}, {70, 0, 130}, {170, 0, 50}, {255, 15, 0}, {255, 130, 25}};
-    uint8_t              part = value >> 14, mix = (value >> 6) & 0xFF;
+    uint8_t part = value >> 14, mix = (value >> 6) & 0xFF;
     for (uint8_t i = 0; i < 3; i++) {
-        rgb[i] = (ramp[part][i] * (255 - mix) + ramp[part + 1][i] * mix) / 255;
+        rgb[i] = (heat_colors[part][i] * (255 - mix) + heat_colors[part + 1][i] * mix) / 255;
     }
 }
 
@@ -196,6 +205,9 @@ void reaction_apply(uint8_t led, uint32_t now, uint8_t rgb[3]) {
         hit_t *hit = &hits[(next + n) % HITS];
         if (!hit->used) {
             continue;
+        }
+        if (hit->time - now - 1 < 1000) {
+            continue; // нажали, пока рисовался этот кадр: покажется в следующем
         }
         if (now - hit->time > life) {
             hit->used = false; // иначе через 49 дней счётчик вернётся и нажатие оживёт

@@ -21,13 +21,15 @@ colour. No browser, no installation. Unofficial, not affiliated with Keychron.
   colour of a key.
 - **Selection:** select keys first, then choose their colour. Select by clicking, by dragging a
   frame, as an area with Shift, or one by one with Ctrl.
-- **Key press:** a flash, a wave, a glow around the key, a run along the row, or heat. With heat the keyboard is
-  dark blue, and the more often you press a key, the closer it gets to red-hot, warming the keys around it. For the others you set the colour (or a new one for
+- **Key press:** a flash, a wave, a glow around the key, a run along the row, or heat. With heat, the more
+  often you press a key, the hotter it gets, warming the keys around it. It goes from dark blue to red-hot, or through
+  five colours of your own (from 0.6.0). For the others you set the colour (or a new one for
   each press), speed, range and fade. Click a key in the window to preview it. The keyboard plays it by itself, the app
   does not have to be running.
 - **Colours:** save your own colours to the palette (up to 24) and use the picker (the I key) to take the colour of any
   key that is already painted.
 - Layouts are saved under names on your computer. The current one is also stored in the keyboard itself.
+- The window fits itself to your screen and can be resized with the mouse; everything in it scales along.
 - Languages: English, Spanish, Polish, Ukrainian, Russian. The app starts in your Windows language; you can change it
   in the window or in the tray menu.
 - The app cannot remap keys yet. You can use VIA for that.

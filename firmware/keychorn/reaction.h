@@ -27,12 +27,15 @@ typedef union {
 _Static_assert(sizeof(reaction_t) == REACTION_SIZE, "размер настроек реакции");
 
 extern reaction_t reaction;
+extern uint8_t    heat_colors[HEAT_COLORS][3];
+
+void heat_colors_reset(void);
 
 bool reaction_valid(const uint8_t *raw);
 // Сила 0–255 через `time` мс после нажатия на расстоянии dx, dy (ширина клавиши равна 10).
 uint8_t reaction_amount(const reaction_t *r, int16_t dx, int16_t dy, uint32_t time);
 void    reaction_hue(uint8_t hue, uint8_t rgb[3]);
-// Нагрев 0–65535: от тёмно-синего до раскалённого.
+// Нагрев 0–65535: от первого из heat_colors до последнего.
 void    reaction_heat_color(uint16_t heat, uint8_t rgb[3]);
 void    reaction_press(uint8_t led, uint32_t now);
 // Накладывает на цвет светодиода все недавние нажатия.

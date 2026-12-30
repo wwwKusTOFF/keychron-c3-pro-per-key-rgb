@@ -1,6 +1,7 @@
 //! Окно подсветки. Создаётся по требованию и полностью закрывается.
 
 use crate::board;
+use crate::fit::Fit;
 use crate::lang::{self, fill, t};
 use crate::painter::{Live, Painter};
 use crate::state::{Link, Shared};
@@ -28,8 +29,8 @@ const PRESETS: [(usize, u8, u8); 9] = [
     (10, 0, 0),
 ];
 
+// Под эти размеры расставлено содержимое, окно может быть любым.
 const LIGHT_SIZE: Vec2 = Vec2::new(460.0, 690.0);
-// С заголовком окно должно влезать на экран высотой 768.
 const PAINT_SIZE: Vec2 = Vec2::new(880.0, 690.0);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,20 +39,28 @@ enum Tab {
     Paint,
 }
 
+impl Tab {
+    fn size(self) -> Vec2 {
+        match self {
+            Tab::Light => LIGHT_SIZE,
+            Tab::Paint => PAINT_SIZE,
+        }
+    }
+}
+
 /// Блокирует поток, пока окно открыто.
 pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(t().title)
             .with_inner_size(LIGHT_SIZE)
-            .with_resizable(false)
-            .with_maximize_button(false)
+            .with_min_inner_size([300.0, 300.0])
             .with_icon(egui::IconData {
                 rgba: crate::icon_rgba(true),
                 width: 32,
                 height: 32,
             }),
-        centered: true,
+        persist_window: false,
         event_loop_builder: Some(Box::new(|b| {
             b.with_any_thread(true);
         })),
@@ -59,10 +68,14 @@ pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> ef
     };
     let (state, sender) = (shared.clone(), commands.clone());
     let painter = Painter::new(paintings.to_path_buf());
+    let mut fit = Fit::load(paintings.with_file_name("scale.txt"));
     let result = eframe::run_native(
         "keychorn",
         options,
         Box::new(move |cc| {
+            // Масштаб задаёт размер окна, а не Ctrl с плюсом и минусом.
+            cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            fit.place(&cc.egui_ctx, cc, LIGHT_SIZE, true);
             state.lock().window = Some(cc.egui_ctx.clone());
             Ok(Box::new(Window {
                 shared: state,
@@ -72,6 +85,7 @@ pub fn show(shared: &Shared, commands: &Sender<Command>, paintings: &Path) -> ef
                 edited: None,
                 tab: Tab::Light,
                 painter,
+                fit: Some(fit),
             }))
         }),
     );
@@ -88,11 +102,19 @@ struct Window {
     edited: Option<Instant>,
     tab: Tab,
     painter: Painter,
+    /// В тестах окна нет.
+    fit: Option<Fit>,
 }
 
 impl eframe::App for Window {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let tab = self.tab;
         self.draw(ui);
+        let Some(fit) = &mut self.fit else { return };
+        if self.tab != tab {
+            fit.place(ui.ctx(), frame, self.tab.size(), false);
+        }
+        fit.follow(ui.ctx(), frame, self.tab.size());
     }
 }
 
@@ -111,6 +133,12 @@ impl Window {
             .inner_margin(16.0)
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
+                // Лишнее место остаётся по бокам и снизу.
+                let mut place = ui.max_rect();
+                let spare = place.width() - (self.tab.size().x - 32.0);
+                place = place.shrink2(Vec2::new(spare.max(0.0) / 2.0, 0.0));
+                place.max.y = place.max.y.min(place.min.y + self.tab.size().y - 32.0);
+                let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(place));
                 ui.spacing_mut().item_spacing.y = 8.0;
                 self.header(ui, &link, last_effect);
                 ui.separator();
@@ -160,15 +188,10 @@ fn message(ui: &mut egui::Ui, text: &str) {
 impl Window {
     fn header(&mut self, ui: &mut egui::Ui, link: &Link, last_effect: u8) {
         ui.horizontal(|ui| {
-            for (tab, name, size) in [
-                (Tab::Light, t().tab_light, LIGHT_SIZE),
-                (Tab::Paint, t().tab_paint, PAINT_SIZE),
-            ] {
+            for (tab, name) in [(Tab::Light, t().tab_light), (Tab::Paint, t().tab_paint)] {
                 let text = RichText::new(name).size(18.0);
                 if ui.selectable_label(self.tab == tab, text).clicked() && self.tab != tab {
                     self.tab = tab;
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -194,6 +217,7 @@ impl Window {
             } => {
                 own_effect = per_key.map(|p| p.effect);
                 self.painter.reactions = per_key.is_some_and(|p| p.frames.is_some());
+                self.painter.heat_colors = per_key.is_some_and(|p| p.heat);
                 let light = self.shown_light(*lighting);
                 match own_effect {
                     None => Live::Stock,
@@ -220,8 +244,8 @@ impl Window {
     fn send_colors(&self) {
         let colors = board::to_wire(self.painter.colors());
         let _ = self.commands.send(Command::Colors(colors));
-        let reaction = self.painter.reaction();
-        let _ = self.commands.send(Command::Reaction(reaction));
+        let (reaction, heat) = (self.painter.reaction(), self.painter.heat());
+        let _ = self.commands.send(Command::Reaction(reaction, heat));
     }
 
     /// Сразу после правки верим себе, а не последнему опросу клавиатуры.
@@ -421,6 +445,7 @@ mod tests {
             edited: None,
             tab: Tab::Light,
             painter: Painter::new("нет такого файла".into()),
+            fit: None,
         };
         let button = |pos, pressed| Event::PointerButton {
             pos,
@@ -451,7 +476,7 @@ mod tests {
         sent.try_iter()
             .filter_map(|c| match c {
                 Command::Set(change) => Some(change),
-                Command::Colors(_) | Command::Reaction(_) if per_key.is_some() => None,
+                Command::Colors(_) | Command::Reaction(..) if per_key.is_some() => None,
                 _ => panic!("неожиданная команда"),
             })
             .collect()
@@ -523,6 +548,7 @@ mod tests {
             leds: 99,
             effect: 23,
             frames: None,
+            heat: false,
         });
         let at = pos2(120.0, 423.0);
         assert_eq!(press_on(ours, 14, at, at), [Change::Effect(23)]);

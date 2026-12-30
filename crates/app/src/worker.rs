@@ -2,7 +2,7 @@
 
 use crate::state::{Backup, Link, Shared};
 use kb_device::{Error, Keyboard, backup};
-use kb_proto::{Change, Reaction, Rgb};
+use kb_proto::{Change, HeatColors, Reaction, Rgb};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ pub enum Command {
     /// Все свои цвета сразу. На заводской прошивке ничего не делает.
     Colors(Vec<Rgb>),
     /// На прошивке без реакции ничего не делает.
-    Reaction(Reaction),
+    Reaction(Reaction, HeatColors),
     Backup(PathBuf),
     Quit,
 }
@@ -46,7 +46,7 @@ pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
             match command {
                 Command::Set(change) => merge(&mut changes, change),
                 Command::Colors(new) => colors = Some(new),
-                Command::Reaction(new) => reaction = Some(new),
+                Command::Reaction(new, heat) => reaction = Some((new, heat)),
                 Command::Backup(path) => backups.push(path),
                 Command::Quit => quit = true,
             }
@@ -63,9 +63,13 @@ pub fn run(commands: Receiver<Command>, shared: Shared, original: PathBuf) {
                     colors_unsaved = true;
                     save_at = Some(Instant::now() + SAVE_DELAY);
                 }
-                if let Some(reaction) = reaction
-                    && k.per_key()?.is_some_and(|own| own.frames.is_some())
+                if let Some((reaction, heat)) = reaction
+                    && let Some(own) = k.per_key()?
+                    && own.frames.is_some()
                 {
+                    if own.heat {
+                        k.set_heat(&heat)?;
+                    }
                     k.set_reaction(reaction)?;
                     colors_unsaved = true;
                     save_at = Some(Instant::now() + SAVE_DELAY);

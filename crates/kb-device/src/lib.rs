@@ -161,6 +161,16 @@ impl<T: Transport> Keyboard<T> {
         self.exchange(reaction.encode()).map(drop)
     }
 
+    pub fn heat(&mut self) -> Result<HeatColors, Error> {
+        let data = self.ask(Query::Heat)?;
+        Ok(std::array::from_fn(|i| data.as_chunks::<3>().0[i]))
+    }
+
+    /// Меняет цвета жара сразу, без записи в постоянную память.
+    pub fn set_heat(&mut self, colors: &HeatColors) -> Result<(), Error> {
+        self.exchange(kb_proto::set_heat(colors)).map(drop)
+    }
+
     /// Сколько кадров готово к показу и сколько помещается. `None`, пока идёт стирание.
     pub fn frames(&mut self) -> Result<Option<(u16, u16)>, Error> {
         let d = self.ask(Query::Frames)?;
@@ -298,6 +308,7 @@ mod tests {
         unsupported: bool,
         colors: Vec<Rgb>,
         reaction: [u8; 8],
+        heat: [u8; 15],
         /// Сколько ещё раз ответить, что идёт стирание.
         erasing: u8,
         frames: Vec<u8>,
@@ -334,6 +345,8 @@ mod tests {
                 }
                 0x07 if p[1..3] == [0, 3] => self.reaction.copy_from_slice(&p[3..11]),
                 0x08 if p[1..3] == [0, 3] => r[3..11].copy_from_slice(&self.reaction),
+                0x07 if p[1..3] == [0, 7] => self.heat.copy_from_slice(&p[3..18]),
+                0x08 if p[1..3] == [0, 7] => r[3..18].copy_from_slice(&self.heat),
                 0x07 if p[1..7] == *b"\0\x04ERAS" => {
                     (self.erasing, self.frame_count) = (3, 0);
                     self.frames.clear();
@@ -416,6 +429,8 @@ mod tests {
         };
         k.set_reaction(want).unwrap();
         assert_eq!(k.reaction().unwrap(), want);
+        k.set_heat(&kb_proto::HEAT_COLORS).unwrap();
+        assert_eq!(k.heat().unwrap(), kb_proto::HEAT_COLORS);
 
         let frame = Frame {
             ms: 40,

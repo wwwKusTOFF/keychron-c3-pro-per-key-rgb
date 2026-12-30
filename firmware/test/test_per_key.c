@@ -109,6 +109,16 @@ static void test_reaction(void) {
     CHECK(worst < 90);
     for (uint8_t i = 0; i < 99; i++) CHECK(before[i] == 0);
 
+    // Нажатие, пришедшее посреди кадра, не теряется.
+    CHECK(SEND(7, 0, 3, REACTION_FLASH, 0, 200, 100, 50, 10, 20, 50));
+    memset(hits, 0, sizeof hits);
+    reaction_press(5, 70003);
+    rgb[0] = 0;
+    reaction_apply(5, 70000, rgb); // остаток кадра, начатого раньше
+    CHECK(rgb[0] == 0);
+    reaction_apply(5, 70003, rgb);
+    CHECK(rgb[0] == 200);
+
     // Много нажатий подряд, чужой номер, переход счётчика времени через ноль.
     CHECK(SEND(7, 0, 3, REACTION_WAVE, 1, 0, 0, 0, 255, 255, 255));
     reaction_press(255, 0);
@@ -140,6 +150,33 @@ static void test_heat(void) {
     reaction_heat_color(0, c);     CHECK(c[0] == 0 && c[1] == 0 && c[2] == 40);
     reaction_heat_color(49152, c); CHECK(c[0] == 255 && c[1] == 15 && c[2] == 0);
     reaction_heat_color(65535, c); CHECK(c[0] == 255 && c[1] == 130 && c[2] == 25);
+
+    // Кадр рисуется в несколько шагов с одним временем, нажатия приходят между ними.
+    // Нагрев от этого не обнуляется.
+    CHECK(SEND(7, 0, 3, REACTION_HEAT, 0, 0, 0, 0, 100, 60, 50));
+    uint32_t frame = 0;
+    int32_t  hot   = 0;
+    start += 1000000;
+    for (uint32_t t = 0; t < 60000; t++) {
+        if (t % 97 == 0) reaction_press(40, start + t);
+        if (t % 16 == 0) frame = start + t;
+        if (t % 16 < 5) for (uint8_t i = (uint8_t)(t % 16 * 20); i < t % 16 * 20 + 20 && i < 99; i++) reaction_apply(i, frame, c);
+        if (t > 5000) CHECK(heat[40] > hot / 2);
+        hot = heat[40];
+    }
+
+    // Свои цвета: видны сразу, сохраняются, испорченная запись даёт исходные.
+    CHECK(SEND(7, 0, 7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
+    CHECK(SEND(8, 0, 7) && p[3] == 1 && p[17] == 15 && p[18] == 0);
+    reaction_heat_color(0, c);     CHECK(c[0] == 1 && c[2] == 3);
+    reaction_heat_color(65535, c); CHECK(c[0] == 13 && c[2] == 15);
+    CHECK(SEND(9, 0));
+    heat_colors_reset();
+    per_key_load();
+    CHECK(heat_colors[4][2] == 15 && reaction.kind == REACTION_HEAT);
+    storage[HEAT_AT] = 0;
+    per_key_load();
+    CHECK(heat_colors[0][2] == 40 && heat_colors[4][1] == 130);
 
     // Самые сильные настройки: ничего не переполняется, цвет без рывков, потом всё остывает.
     CHECK(SEND(7, 0, 3, REACTION_HEAT, 0, 0, 0, 0, 255, 255, 255));
@@ -219,7 +256,7 @@ int main(void) {
     CHECK(per_key_rgb[0][0] == 255 && per_key_rgb[98][2] == 255); // пустая память: белый
 
     CHECK(SEND(8, 0, 1));
-    CHECK(p[3] == 'K' && p[4] == 'C' && p[5] == 1 && p[6] == 99 && p[7] == 23 && p[8] == 1 && p[9] == 24);
+    CHECK(p[3] == 'K' && p[4] == 'C' && p[5] == 1 && p[6] == 99 && p[7] == 23 && p[8] == 3 && p[9] == 24);
 
     CHECK(SEND(7, 0, 2, 97, 2, 1, 2, 3, 4, 5, 6));
     CHECK(SEND(8, 0, 2, 97, 2));

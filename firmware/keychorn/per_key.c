@@ -7,7 +7,9 @@
 #define STORAGE_MAGIC 0xC3
 #define REACTION_AT (1 + sizeof(per_key_rgb))
 #define REACTION_MAGIC 0x52
-#define FEATURES 1
+#define HEAT_AT (REACTION_AT + 1 + REACTION_SIZE)
+#define HEAT_MAGIC 0x48
+#define FEATURES 3
 #define HEADER 5 // команда, канал, номер значения, первый светодиод, количество
 
 enum { CMD_SET = 0x07, CMD_GET = 0x08, CMD_SAVE = 0x09 };
@@ -31,6 +33,13 @@ void per_key_load(void) {
     } else {
         memset(reaction.raw, 0, REACTION_SIZE);
     }
+    uint8_t heat[1 + sizeof(heat_colors)];
+    per_key_storage_read(heat, HEAT_AT, sizeof(heat));
+    if (magic == STORAGE_MAGIC && heat[0] == HEAT_MAGIC) {
+        memcpy(heat_colors, &heat[1], sizeof(heat_colors));
+    } else {
+        heat_colors_reset();
+    }
     frames_load();
 }
 
@@ -40,6 +49,9 @@ static void save(void) {
     uint8_t raw[1 + REACTION_SIZE] = {REACTION_MAGIC};
     memcpy(&raw[1], reaction.raw, REACTION_SIZE);
     per_key_storage_write(raw, REACTION_AT, sizeof(raw));
+    uint8_t heat[1 + sizeof(heat_colors)] = {HEAT_MAGIC};
+    memcpy(&heat[1], heat_colors, sizeof(heat_colors));
+    per_key_storage_write(heat, HEAT_AT, sizeof(heat));
     per_key_storage_write(&magic, 0, 1);
 }
 
@@ -81,6 +93,9 @@ static bool get(uint8_t *data, uint8_t length) {
         case PER_KEY_REACTION:
             memcpy(&data[3], reaction.raw, REACTION_SIZE);
             return true;
+        case PER_KEY_HEAT:
+            memcpy(&data[3], heat_colors, sizeof(heat_colors));
+            return true;
         case PER_KEY_FRAMES:
             data[3] = frames_state();
             data[4] = frames_count() & 0xFF;
@@ -102,6 +117,9 @@ static bool set(uint8_t *data, uint8_t length) {
                 return false;
             }
             memcpy(reaction.raw, &data[3], REACTION_SIZE);
+            return true;
+        case PER_KEY_HEAT:
+            memcpy(heat_colors, &data[3], sizeof(heat_colors));
             return true;
         case PER_KEY_FRAMES:
             if (memcmp(&data[3], "ERAS", 4) != 0) {
@@ -125,7 +143,7 @@ static bool set(uint8_t *data, uint8_t length) {
 }
 
 bool per_key_command(uint8_t *data, uint8_t length) {
-    if (length < 16) {
+    if (length < 3 + sizeof(heat_colors)) {
         return false;
     }
     switch (data[0]) {

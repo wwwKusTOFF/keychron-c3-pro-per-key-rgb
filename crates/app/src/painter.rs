@@ -3,13 +3,13 @@
 use crate::board::{self, Group, LEDS, Led};
 use crate::lang::{fill, t};
 use crate::paintings::{Note, Paintings};
-use crate::reaction::Preview;
+use crate::reaction::{Preview, heat_color};
 use crate::window::{gradient, percent};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke,
     StrokeKind, Vec2, ecolor::Hsva,
 };
-use kb_proto::{Reaction, Rgb};
+use kb_proto::{HEAT_COLORS, HeatColors, Reaction, Rgb};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -89,6 +89,10 @@ pub struct Painter {
     preview: Preview,
     /// Умеет ли прошивка реакцию на нажатие.
     pub reactions: bool,
+    /// Умеет ли прошивка свои цвета жара.
+    pub heat_colors: bool,
+    /// Какой из цветов жара настраивается.
+    heat_stop: usize,
     note: Option<Note>,
 }
 
@@ -115,6 +119,8 @@ impl Painter {
             pipette: false,
             preview: Preview::new(board::leds().iter().map(middle).collect()),
             reactions: false,
+            heat_colors: false,
+            heat_stop: 0,
             note,
         }
     }
@@ -127,8 +133,37 @@ impl Painter {
         self.book.reaction
     }
 
+    pub fn heat(&self) -> HeatColors {
+        self.book.heat
+    }
+
+    fn is_heat(&self) -> bool {
+        self.book.reaction.kind == Reaction::HEAT
+    }
+
+    /// Цвет, который настраивается у реакции.
+    fn react_color(&self) -> Rgb {
+        match self.is_heat() {
+            true => self.book.heat[self.heat_stop],
+            false => self.book.reaction.color,
+        }
+    }
+
+    fn set_react_color(&mut self, new: Rgb) {
+        if self.is_heat() {
+            self.book.heat[self.heat_stop] = new;
+        } else {
+            self.book.reaction.color = new;
+            self.book.reaction.random = false;
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, live: Live) -> Outcome {
-        let before = (self.book.current.clone(), self.book.reaction);
+        let before = (
+            self.book.current.clone(),
+            self.book.reaction,
+            self.book.heat,
+        );
         let mut show = false;
 
         self.board(ui);
@@ -138,7 +173,10 @@ impl Painter {
                 return;
             }
             if self.mode == Mode::React {
-                ui.label(t().react_hint);
+                ui.label(match self.is_heat() {
+                    true => t().heat_hint,
+                    false => t().react_hint,
+                });
                 return;
             }
             let brush = self.mode == Mode::Brush;
@@ -186,7 +224,8 @@ impl Painter {
             });
         });
 
-        let changed = (&self.book.current, self.book.reaction) != (&before.0, before.1);
+        let changed = (&self.book.current, self.book.reaction, self.book.heat)
+            != (&before.0, before.1, before.2);
         self.autosave(ui, changed);
         Outcome { changed, show }
     }
@@ -278,9 +317,9 @@ impl Painter {
         for (i, led) in self.leds.iter().enumerate() {
             let rect = place(led);
             let mut color = self.book.current[i];
-            if moving || (react && self.book.reaction.kind == Reaction::HEAT) {
+            if moving || (react && self.is_heat()) {
                 let reaction = &self.book.reaction;
-                color = self.preview.apply(reaction, i, now, color);
+                color = self.preview.apply(reaction, &self.book.heat, i, now, color);
             }
             let [r, g, b] = color;
             let fill = Color32::from_rgb(r, g, b);
@@ -380,10 +419,7 @@ impl Painter {
                 self.remember();
                 self.fill(new);
             }
-            Mode::React => {
-                self.book.reaction.color = new;
-                self.book.reaction.random = false;
-            }
+            Mode::React => self.set_react_color(new),
         }
     }
 
@@ -393,7 +429,7 @@ impl Painter {
         let [r, g, b, _] = color(self.hsv).to_array();
         match self.mode {
             Mode::Brush => self.brush,
-            Mode::React => self.book.reaction.color,
+            Mode::React => self.react_color(),
             Mode::Select => match selected.next().map(|i| self.book.current[i]) {
                 // Полосы округляют, поэтому точный цвет берём с самих клавиш.
                 Some(first) if selected.all(|i| self.book.current[i] == first) => first,
@@ -456,7 +492,7 @@ impl Painter {
         self.selected.fill(false);
         self.anchor = None;
         self.hsv = to_hsv(match mode {
-            Mode::React => self.book.reaction.color,
+            Mode::React => self.react_color(),
             _ => self.brush,
         });
     }
@@ -525,8 +561,7 @@ impl Painter {
             }
             let [r, g, b, _] = color(self.hsv).to_array();
             if moved.contains(&true) && react {
-                self.book.reaction.color = [r, g, b];
-                self.book.reaction.random = false;
+                self.set_react_color([r, g, b]);
             } else if moved.contains(&true) && brush {
                 self.brush = [r, g, b];
             } else if moved.contains(&true) {
@@ -538,6 +573,9 @@ impl Painter {
             }
         });
         if react {
+            if self.is_heat() {
+                self.heat_bar(ui);
+            }
             self.reaction_shape(ui);
         }
         if !ui.input(|i| i.pointer.any_down()) {
@@ -545,27 +583,85 @@ impl Painter {
         }
     }
 
-    /// Есть ли у выбранной реакции свой цвет. У жара цвета заданы.
+    /// Есть ли у выбранной реакции свой цвет.
     fn has_color(&self) -> bool {
-        ![Reaction::NONE, Reaction::HEAT].contains(&self.book.reaction.kind)
+        self.book.reaction.kind != Reaction::NONE
     }
 
     fn reaction_kind(&mut self, ui: &mut egui::Ui) {
         let kind = &mut self.book.reaction.kind;
+        let before = *kind;
         ui.horizontal(|ui| {
             for (value, name) in t().reactions.into_iter().enumerate() {
                 ui.selectable_value(kind, value as u8, name);
+            }
+        });
+        if *kind != before {
+            self.hsv = to_hsv(self.react_color());
+        }
+    }
+
+    /// Полоса цветов от холодной клавиши до раскалённой: щелчок выбирает, какой менять.
+    fn heat_bar(&mut self, ui: &mut egui::Ui) {
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(418.0, 30.0), Sense::click());
+        let steps = 104;
+        let slice = rect.width() / steps as f32;
+        for i in 0..steps {
+            let [r, g, b] = heat_color(&self.book.heat, i * 65535 / (steps - 1));
+            let left = rect.min + Vec2::new(i as f32 * slice, 11.0);
+            // Полоски чуть заходят друг на друга, чтобы между ними не было щелей.
+            let part = Rect::from_min_size(left, Vec2::new(slice + 0.5, 8.0));
+            ui.painter()
+                .rect_filled(part, 0.0, Color32::from_rgb(r, g, b));
+        }
+        let last = HEAT_COLORS.len() - 1;
+        let gap = (rect.width() - 30.0) / last as f32;
+        if let Some(at) = response.interact_pointer_pos()
+            && response.clicked()
+        {
+            let nearest = ((at.x - rect.min.x - 15.0) / gap).round().max(0.0) as usize;
+            self.heat_stop = nearest.min(last);
+            self.hsv = to_hsv(self.react_color());
+        }
+        response.on_hover_cursor(CursorIcon::PointingHand);
+        for (i, [r, g, b]) in self.book.heat.into_iter().enumerate() {
+            let middle = rect.min + Vec2::new(15.0 + i as f32 * gap, 15.0);
+            let stop = Rect::from_center_size(middle, Vec2::splat(28.0));
+            let edge = match i == self.heat_stop {
+                true => Stroke::new(3.0, ui.visuals().strong_text_color()),
+                false => Stroke::new(1.0, Color32::from_gray(120)),
+            };
+            let fill = Color32::from_rgb(r, g, b);
+            ui.painter().rect(stop, 5.0, fill, edge, StrokeKind::Inside);
+        }
+        ui.horizontal(|ui| {
+            let mut new = self.book.heat;
+            let smooth = blend(new[0], new[last]);
+            let button = ui.add_enabled(new != smooth, egui::Button::new(t().heat_blend));
+            if button.on_hover_text(t().heat_blend_hint).clicked() {
+                new = smooth;
+            }
+            let button = egui::Button::new(t().heat_reset);
+            if ui.add_enabled(new != HEAT_COLORS, button).clicked() {
+                new = HEAT_COLORS;
+            }
+            if new != self.book.heat {
+                self.book.heat = new;
+                self.hsv = to_hsv(self.react_color());
             }
         });
     }
 
     fn reaction_shape(&mut self, ui: &mut egui::Ui) {
         let colored = self.has_color();
+        let heat = self.is_heat();
         let r = &mut self.book.reaction;
         let moves = [Reaction::WAVE, Reaction::ROW, Reaction::HEAT].contains(&r.kind);
         let spreads = moves || r.kind == Reaction::GLOW;
         ui.add_enabled_ui(r.kind != Reaction::NONE, |ui| {
-            ui.add_enabled_ui(colored, |ui| ui.checkbox(&mut r.random, t().random));
+            if !heat {
+                ui.add_enabled_ui(colored, |ui| ui.checkbox(&mut r.random, t().random));
+            }
             ui.add_enabled_ui(moves, |ui| percent(ui, t().speed, &mut r.speed));
             ui.add_enabled_ui(spreads, |ui| percent(ui, t().range, &mut r.range));
             percent(ui, t().fade, &mut r.fade);
@@ -577,7 +673,9 @@ impl Painter {
         let enabled = self.can_choose();
         let chosen = match self.mode {
             Mode::Brush => Some(self.brush),
-            Mode::React if enabled && !self.book.reaction.random => Some(self.book.reaction.color),
+            Mode::React if enabled && (self.is_heat() || !self.book.reaction.random) => {
+                Some(self.react_color())
+            }
             _ => None,
         };
         let swatch = |ui: &mut egui::Ui, [r, g, b]: Rgb| {
@@ -728,6 +826,11 @@ impl Painter {
             Live::Ready | Live::Shown if self.mode == Mode::React && !self.reactions => {
                 ui.weak(t().react_old)
             }
+            Live::Ready | Live::Shown
+                if self.mode == Mode::React && self.is_heat() && !self.heat_colors =>
+            {
+                ui.weak(t().heat_old)
+            }
             Live::Offline => ui.weak(t().offline),
             Live::Stock => ui.weak(t().stock),
             Live::Ready => return ui.button(t().show).clicked(),
@@ -785,6 +888,17 @@ fn color([h, s, v]: [u8; 3]) -> Color32 {
 fn to_hsv([r, g, b]: Rgb) -> [u8; 3] {
     let hsva = Hsva::from(Color32::from_rgb(r, g, b));
     [hsva.h, hsva.s, hsva.v].map(|x| (x * 255.0).round() as u8)
+}
+
+/// Ровный переход от первого цвета до последнего.
+fn blend(from: Rgb, to: Rgb) -> HeatColors {
+    let last = HEAT_COLORS.len() - 1;
+    std::array::from_fn(|n| {
+        std::array::from_fn(|i| {
+            let sum = from[i] as usize * (last - n) + to[i] as usize * n;
+            ((sum + last / 2) / last) as u8
+        })
+    })
 }
 
 impl Drop for Painter {
@@ -1017,10 +1131,13 @@ mod tests {
         );
         wait(60);
         let g = b.painter.leds.iter().position(|l| l.label == "G").unwrap();
-        let shown = b
-            .painter
-            .preview
-            .apply(&b.painter.book.reaction, g, Instant::now(), [255; 3]);
+        let shown = b.painter.preview.apply(
+            &b.painter.book.reaction,
+            &HEAT_COLORS,
+            g,
+            Instant::now(),
+            [255; 3],
+        );
         assert_ne!(shown, [255; 3]);
         assert_eq!(b.painter.book.current, before);
         assert!(b.painter.undo.is_empty() && b.selected().is_empty());
@@ -1078,6 +1195,47 @@ mod tests {
         let r = b.painter.reaction();
         assert_eq!((r.color, r.random), (odd, false));
         assert!(!b.painter.preview.alive(&r, Instant::now()));
+    }
+
+    #[test]
+    fn heat_colors_are_set_one_by_one_and_blended() {
+        let mut b = Bench::new("heat");
+        b.painter.set_mode(Mode::React);
+        b.painter.book.reaction.kind = Reaction::HEAT;
+        let click = |b: &mut Bench, x, y| b.drag(Modifiers::NONE, pos2(x, y), pos2(x, y));
+        // Щелчок по полосе только выбирает цвет.
+        let y = (456..500)
+            .step_by(4)
+            .map(|y| y as f32)
+            .find(|&y| {
+                assert!(!click(&mut b, 403.0, y), "{y}");
+                b.painter.heat_stop == 4
+            })
+            .unwrap();
+        assert_eq!(b.painter.chosen(), HEAT_COLORS[4]);
+        // Готовый цвет достаётся выбранному, остальные не меняются.
+        b.painter.choose([0, 255, 0]);
+        assert_eq!(b.painter.heat()[4], [0, 255, 0]);
+        assert_eq!(b.painter.heat()[..4], HEAT_COLORS[..4]);
+        // Полоса оттенка тоже меняет его, а цвет других реакций не трогает.
+        assert!(b.drag(Modifiers::NONE, pos2(300.0, HUE), pos2(222.0, HUE)));
+        assert_ne!(b.painter.heat()[4], [0, 255, 0]);
+        assert_eq!(b.painter.reaction().color, [255; 3]);
+        // Пипетка.
+        b.painter.pipette = true;
+        b.click("G", Modifiers::NONE);
+        assert_eq!(b.painter.heat()[4], [255; 3]);
+        // Кнопка плавного перехода стоит сразу под полосой.
+        assert!(
+            (20..60)
+                .step_by(4)
+                .any(|down| click(&mut b, 40.0, y + down as f32))
+        );
+        assert_eq!(b.painter.heat(), blend([0, 0, 40], [255; 3]));
+        assert!(b.painter.book.current.iter().all(|c| *c == [255; 3]));
+        assert!(b.painter.undo.is_empty());
+        assert_eq!(blend([0, 0, 0], [200, 100, 4])[2], [100, 50, 2]);
+        assert_eq!(b.color("G"), [255; 3]);
     }
 
     #[test]

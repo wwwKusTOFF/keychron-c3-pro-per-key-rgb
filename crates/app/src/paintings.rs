@@ -2,7 +2,7 @@
 
 use crate::board::LEDS;
 use crate::lang::{fill, t};
-use kb_proto::{Reaction, Rgb};
+use kb_proto::{HEAT_COLORS, HeatColors, Reaction, Rgb};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -36,10 +36,16 @@ pub struct Paintings {
     /// В файлах до 0.4.0 её нет.
     #[serde(default)]
     pub reaction: Reaction,
+    #[serde(default = "heat_colors")]
+    pub heat: HeatColors,
     /// Свои цвета в палитре.
     #[serde(default)]
     pub palette: Vec<Rgb>,
     pub saved: BTreeMap<String, Vec<Rgb>>,
+}
+
+fn heat_colors() -> HeatColors {
+    HEAT_COLORS
 }
 
 impl Default for Paintings {
@@ -47,6 +53,7 @@ impl Default for Paintings {
         Self {
             current: vec![[255; 3]; LEDS],
             reaction: Reaction::default(),
+            heat: HEAT_COLORS,
             palette: Vec::new(),
             saved: BTreeMap::new(),
         }
@@ -102,6 +109,7 @@ mod tests {
         let mut book = Paintings::default();
         book.current[5] = [1, 2, 3];
         book.palette.push([7, 8, 9]);
+        book.heat[4] = [1, 2, 3];
         book.saved.insert("Игра".into(), book.current.clone());
         book.save(&path).unwrap();
         assert_eq!(Paintings::load(&path), (book, None));
@@ -114,7 +122,7 @@ mod tests {
         fs::write(&path, format!(r#"{{"current":{colors},"saved":{{}}}}"#)).unwrap();
         let (book, note) = Paintings::load(&path);
         assert_eq!(book.current[98], [4, 5, 6]);
-        assert!(book.reaction == Reaction::default() && note.is_none());
+        assert!(book.reaction == Reaction::default() && book.heat == HEAT_COLORS && note.is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

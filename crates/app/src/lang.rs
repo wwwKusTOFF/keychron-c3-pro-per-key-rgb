@@ -61,6 +61,11 @@ pub struct Texts {
     pub react: &'static str,
     pub react_hint: &'static str,
     pub react_old: &'static str,
+    pub heat_hint: &'static str,
+    pub heat_blend: &'static str,
+    pub heat_blend_hint: &'static str,
+    pub heat_reset: &'static str,
+    pub heat_old: &'static str,
     pub random: &'static str,
     pub range: &'static str,
     pub fade: &'static str,
@@ -235,6 +240,11 @@ static EN: Texts = Texts {
     react: "Key press",
     react_hint: "Click a key to see the reaction.",
     react_old: "Reactions need the new keychorn firmware.",
+    heat_hint: "Left is a cold key, right is red-hot. Click a colour on the bar, then change it.",
+    heat_blend: "Smooth from first to last",
+    heat_blend_hint: "Keeps the end colours and fills in the three between them",
+    heat_reset: "Original colours",
+    heat_old: "Your own heat colours need the new keychorn firmware.",
     random: "A new colour for each press",
     range: "Range",
     fade: "Fade",
@@ -360,6 +370,11 @@ static ES: Texts = Texts {
     react: "Pulsación",
     react_hint: "Haz clic en una tecla para ver la reacción.",
     react_old: "La reacción necesita el nuevo firmware keychorn.",
+    heat_hint: "A la izquierda, tecla fría; a la derecha, al rojo. Haz clic en un color de la barra y cámbialo.",
+    heat_blend: "Transición suave",
+    heat_blend_hint: "Conserva los colores de los extremos y calcula los tres del medio",
+    heat_reset: "Colores originales",
+    heat_old: "Los colores del calor necesitan el nuevo firmware keychorn.",
     random: "Un color distinto en cada pulsación",
     range: "Alcance",
     fade: "Duración",
@@ -475,6 +490,11 @@ static PL: Texts = Texts {
     react: "Naciśnięcie",
     react_hint: "Kliknij klawisz, aby zobaczyć reakcję.",
     react_old: "Reakcja wymaga nowego firmware keychorn.",
+    heat_hint: "Po lewej zimny klawisz, po prawej rozżarzony. Kliknij kolor na pasku i zmień go.",
+    heat_blend: "Płynne przejście",
+    heat_blend_hint: "Zostawia skrajne kolory i wylicza trzy pośrednie",
+    heat_reset: "Kolory początkowe",
+    heat_old: "Własne kolory żaru wymagają nowego firmware keychorn.",
     random: "Nowy kolor przy każdym naciśnięciu",
     range: "Zasięg",
     fade: "Zanikanie",
@@ -600,6 +620,11 @@ static UK: Texts = Texts {
     react: "Натискання",
     react_hint: "Клацніть клавішу, щоб побачити реакцію.",
     react_old: "Для реакції потрібна нова прошивка keychorn.",
+    heat_hint: "Ліворуч холодна клавіша, праворуч розжарена. Клацніть колір на смузі й змініть його.",
+    heat_blend: "Плавний перехід",
+    heat_blend_hint: "Залишає крайні кольори й підбирає три між ними",
+    heat_reset: "Початкові кольори",
+    heat_old: "Для своїх кольорів жару потрібна нова прошивка keychorn.",
     random: "Новий колір для кожного натискання",
     range: "Дальність",
     fade: "Згасання",
@@ -725,6 +750,11 @@ static RU: Texts = Texts {
     react: "Нажатие",
     react_hint: "Щёлкните по клавише, чтобы увидеть реакцию.",
     react_old: "Для реакции нужна новая прошивка keychorn.",
+    heat_hint: "Слева холодная клавиша, справа раскалённая. Щёлкните по цвету на полосе и измените его.",
+    heat_blend: "Плавный переход",
+    heat_blend_hint: "Оставляет крайние цвета и подбирает три между ними",
+    heat_reset: "Исходные цвета",
+    heat_old: "Для своих цветов жара нужна новая прошивка keychorn.",
     random: "Новый цвет на каждое нажатие",
     range: "Дальность",
     fade: "Затухание",
@@ -870,6 +900,10 @@ mod tests {
             let row: f32 = row.iter().map(|s| width(s, 13.0) + 24.0).sum();
             assert!(row <= 410.0, "{lang:?}: кнопки палитры {row}");
             check(t.react_old, 13.0, 410.0);
+            check(t.heat_old, 13.0, 410.0);
+            check(t.heat_hint, 13.0, 848.0);
+            let row = width(t.heat_blend, 13.0) + width(t.heat_reset, 13.0) + 48.0;
+            assert!(row <= 420.0, "{lang:?}: кнопки жара {row}");
             check(t.react_hint, 13.0, 848.0);
             for s in [t.range, t.fade] {
                 check(s, 13.0, 100.0);

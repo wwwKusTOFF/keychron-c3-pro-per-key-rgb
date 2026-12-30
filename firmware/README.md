@@ -58,12 +58,14 @@ flashing does not touch it.
 
 | Packet | Action |
 |---|---|
-| `08 00 01` | reply from byte 3: `'K' 'C'`, version, number of LEDs, effect number, features (1: reactions and frames), animation effect number |
+| `08 00 01` | reply from byte 3: `'K' 'C'`, version, number of LEDs, effect number, features (bit 0: reactions and frames, bit 1: heat colours), animation effect number |
 | `08 00 02 first count` | read colours, up to 9 at a time, RGB from byte 5 |
 | `07 00 02 first count RGB…` | change colours without saving them |
 | `08 00 03` | read the reaction, 8 bytes from byte 3 |
 | `07 00 03 kind random R G B speed range fade` | change the reaction without saving it. Kinds: 0 off, 1 flash, 2 wave, 3 glow, 4 row, 5 heat |
-| `09 00` | save the colours and the reaction to permanent memory |
+| `08 00 07` | read the heat colours, 5 × RGB from byte 3, from cold to red-hot |
+| `07 00 07 RGB×5` | change the heat colours without saving them |
+| `09 00` | save the colours, the reaction and the heat colours to permanent memory |
 | `08 00 04` | reply from byte 3: state (0 empty, 1 ready, 2 erasing), frames now, frames at most (2 bytes each) |
 | `07 00 04 'E' 'R' 'A' 'S'` | erase the animation; the keyboard freezes for a second or two |
 | `07 00 05 offset(4) length data` | write up to 24 bytes, a multiple of 4. Frames start at offset 16, 304 bytes each, see `frames.h` |

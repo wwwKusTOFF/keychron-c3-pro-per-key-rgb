@@ -52,6 +52,7 @@ pub enum Query {
     },
     Reaction,
     Frames,
+    Heat,
 }
 
 impl Query {
@@ -78,6 +79,7 @@ impl Query {
             }
             Query::Reaction => vec![0x08, PER_KEY, 0x03],
             Query::Frames => vec![0x08, PER_KEY, 0x04],
+            Query::Heat => vec![0x08, PER_KEY, 0x07],
         };
         let mut packet = [0; PACKET];
         packet[..head.len()].copy_from_slice(&head);
@@ -215,6 +217,23 @@ impl Reaction {
     }
 }
 
+/// Цвета жара от холодной клавиши до раскалённой.
+pub type HeatColors = [Rgb; 5];
+
+/// Те же цвета стоят в firmware/keychorn/reaction.c.
+pub const HEAT_COLORS: HeatColors = [
+    [0, 0, 40],
+    [70, 0, 130],
+    [170, 0, 50],
+    [255, 15, 0],
+    [255, 130, 25],
+];
+
+/// Меняет цвета жара без записи в память.
+pub fn set_heat(colors: &HeatColors) -> ([u8; PACKET], usize) {
+    command(0x07, colors.as_flattened())
+}
+
 fn command(id: u8, data: &[u8]) -> ([u8; PACKET], usize) {
     let mut packet = [0; PACKET];
     packet[..3].copy_from_slice(&[0x07, PER_KEY, id]);
@@ -278,6 +297,8 @@ pub struct PerKey {
     pub effect: u8,
     /// Номер эффекта «Своя анимация». Есть, если прошивка умеет реакцию и кадры.
     pub frames: Option<u8>,
+    /// Настраиваются ли цвета жара.
+    pub heat: bool,
 }
 
 impl PerKey {
@@ -290,6 +311,7 @@ impl PerKey {
                     leds,
                     effect,
                     frames,
+                    heat: features & 2 != 0,
                 })
             }
             _ => None,
@@ -402,6 +424,7 @@ mod tests {
             leds: 99,
             effect: 23,
             frames: None,
+            heat: false,
         };
         assert_eq!(PerKey::parse(b"KC\x01\x63\x17\0\0"), Some(info));
         let new = PerKey {
@@ -409,6 +432,13 @@ mod tests {
             ..info
         };
         assert_eq!(PerKey::parse(b"KC\x01\x63\x17\x01\x18"), Some(new));
+        let heat = PerKey { heat: true, ..new };
+        assert_eq!(PerKey::parse(b"KC\x01\x63\x17\x03\x18"), Some(heat));
+        let (p, n) = set_heat(&HEAT_COLORS);
+        assert_eq!(
+            (&p[..6], &p[15..19], n),
+            (&[7, 0, 7, 0, 0, 40][..], &[255, 130, 25, 0][..], 18)
+        );
         assert_eq!(PerKey::parse(b"KC\x02\x63\x17\0\0"), None);
         assert_eq!(PerKey::parse(&[0; 5]), None);
     }

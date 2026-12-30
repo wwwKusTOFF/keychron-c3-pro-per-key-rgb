@@ -1,7 +1,7 @@
 //! Просмотр реакции на нажатие. Формула та же, что в firmware/keychorn/reaction.c,
 //! одинаковые примеры проверяются в обоих тестах.
 
-use kb_proto::{Reaction, Rgb};
+use kb_proto::{HeatColors, Reaction, Rgb};
 use std::time::{Duration, Instant};
 
 const SAME_ROW: u32 = 6;
@@ -67,9 +67,16 @@ impl Preview {
         !self.hits.is_empty()
     }
 
-    pub fn apply(&self, r: &Reaction, led: usize, now: Instant, mut color: Rgb) -> Rgb {
+    pub fn apply(
+        &self,
+        r: &Reaction,
+        ramp: &HeatColors,
+        led: usize,
+        now: Instant,
+        mut color: Rgb,
+    ) -> Rgb {
         if r.kind == Reaction::HEAT {
-            return heat_color(self.heat.heat[led]);
+            return heat_color(ramp, self.heat.heat[led]);
         }
         let (x, y) = self.points[led];
         for hit in &self.hits {
@@ -156,17 +163,12 @@ impl Heat {
     }
 }
 
-/// От тёмно-синего до раскалённого.
-fn heat_color(heat: i32) -> Rgb {
-    const RAMP: [[i32; 3]; 5] = [
-        [0, 0, 40],
-        [70, 0, 130],
-        [170, 0, 50],
-        [255, 15, 0],
-        [255, 130, 25],
-    ];
+/// Нагрев от 0 до 65535.
+pub fn heat_color(ramp: &HeatColors, heat: i32) -> Rgb {
     let (part, mix) = ((heat >> 14) as usize, heat >> 6 & 0xFF);
-    [0, 1, 2].map(|i| ((RAMP[part][i] * (255 - mix) + RAMP[part + 1][i] * mix) / 255) as u8)
+    [0, 1, 2].map(|i| {
+        ((ramp[part][i] as i32 * (255 - mix) + ramp[part + 1][i] as i32 * mix) / 255) as u8
+    })
 }
 
 fn fade_time(r: &Reaction) -> u32 {
@@ -220,6 +222,7 @@ fn hue(hue: u8) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kb_proto::HEAT_COLORS;
 
     #[test]
     fn matches_firmware() {
@@ -271,7 +274,7 @@ mod tests {
         }
         assert_eq!(count, 48);
         assert_eq!(
-            [0, 49152, 65535].map(heat_color),
+            [0, 49152, 65535].map(|h| heat_color(&HEAT_COLORS, h)),
             [[0, 0, 40], [255, 15, 0], [255, 130, 25]]
         );
     }
@@ -287,9 +290,18 @@ mod tests {
         let (mut p, start) = (Preview::new(vec![(20, 0), (30, 0)]), Instant::now());
         let after = |ms| start + Duration::from_millis(ms);
         p.press(&r, 0, start);
-        assert_eq!(p.apply(&r, 0, start, [0, 0, 100]), [200, 0, 0]);
-        assert_eq!(p.apply(&r, 1, start, [0, 0, 100]), [0, 0, 100]);
-        assert_eq!(p.apply(&r, 0, after(100), [0, 0, 100]), [0, 0, 100]);
+        assert_eq!(
+            p.apply(&r, &HEAT_COLORS, 0, start, [0, 0, 100]),
+            [200, 0, 0]
+        );
+        assert_eq!(
+            p.apply(&r, &HEAT_COLORS, 1, start, [0, 0, 100]),
+            [0, 0, 100]
+        );
+        assert_eq!(
+            p.apply(&r, &HEAT_COLORS, 0, after(100), [0, 0, 100]),
+            [0, 0, 100]
+        );
         assert!(p.alive(&r, after(50)));
         assert!(!p.alive(&r, after(5000)));
     }
